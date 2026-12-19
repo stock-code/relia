@@ -486,6 +486,45 @@ def cmd_guard(args) -> int:
         print(f"relia: guard: {msg}", file=sys.stderr)
         return 2
 
+    if args.save_ref:
+        from relia.checks.guard import save_snapshot
+
+        if command:
+            return bad("--save-ref keeps a snapshot and starts nothing: drop the command")
+        if args.ref or args.ref_image or args.calibration_ref or args.policy or args.eval_cmd:
+            return bad(
+                "--save-ref takes only --calibration and a frame (--live-image or --capture)"
+            )
+        try:
+            saved = save_snapshot(args)
+        except ValueError as exc:
+            return bad(str(exc))
+        if args.json:
+            print(json.dumps({"verdict": "saved", "exit_code": 0, **saved}))
+            return 0
+        meta = saved["snapshot"]
+        print(f"guard: saved a snapshot in {saved['saved']}:")
+        if "calibration_source" in meta:
+            print(f"  calibration.json  copy of {meta['calibration_source']}")
+        if "frame_shape" in meta:
+            h, w = meta["frame_shape"][:2]
+            print(f"  ref.npy  {w}x{h} frame from {meta['camera_source']}")
+        live = (
+            [] if "frame_shape" not in meta
+            else ["--capture", str(args.capture)] if args.capture is not None
+            else ["--live-image", "<a frame saved now>"]
+        )  # fmt: skip
+        cal = ["--calibration", str(args.calibration)] if args.calibration else []
+        print("Before each session: relia guard --ref " + " ".join(
+            [saved["saved"], *cal, *live, "--", "<command>"]))  # fmt: skip
+        return 0
+    if args.ref:
+        from relia.checks.guard import use_snapshot
+
+        try:
+            use_snapshot(args)
+        except ValueError as exc:
+            return bad(str(exc))
     if not (args.calibration or args.ref_image or args.policy or args.eval_cmd):
         return bad("give at least one check: --calibration, --ref-image, --policy or --eval-cmd")
     try:
@@ -2213,7 +2252,23 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--camera", action="append", help="--policy: NAME=INDEX[:WxH]")
     gd.add_argument("--rename-map", help="--policy: robot -> policy feature names")
     gd.add_argument("--eval-cmd", help="a lerobot-eval command, quoted, checked as check-eval")
-    gd.add_argument("--force", action="store_true", help="start the command even if a check fails")
+    gd.add_argument(
+        "--save-ref",
+        metavar="DIR",
+        help="after recording: keep --calibration and a frame (--live-image or --capture) in DIR "
+        "as the baseline; starts nothing, and never replaces a snapshot without --force",
+    )
+    gd.add_argument(
+        "--ref",
+        metavar="DIR",
+        help="compare with the snapshot in DIR: its calibration and frame stand in for "
+        "--calibration-ref and --ref-image",
+    )
+    gd.add_argument(
+        "--force",
+        action="store_true",
+        help="start the command even if a check fails (--save-ref: replace the snapshot)",
+    )
     gd.add_argument("--json", action="store_true", help="verdict as JSON when nothing is started")
     gd.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command to start")
     gd.set_defaults(fn=cmd_guard)

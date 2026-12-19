@@ -25,6 +25,13 @@ ZOOM_WARN = 0.05
 MATCH_SIZE = (60, 80)  # edges are compared on a small grid: framing noise averages out
 MATCH_MARGIN = 0.8  # warn below 0.8x the weakest match among the training frames themselves
 MATCH_WEAK = 0.15  # a floor below this can't tell scenes apart: say so instead of "same"
+# A live frame darker than this mean, or flatter than this spread (0-255 grey), next to a
+# reference with a real picture in it, is a covered lens or a dead stream, not a moved camera.
+BLANK_MEAN, BLANK_STD = 10.0, 5.0
+# Or darker than a quarter of the reference: past relia's darkest stress (40% of the light), and
+# where a covered webcam lands with its gain turned up (a covered lens read 87% darker, PR #28).
+BLANK_SHARE = 0.25
+PICTURE_MEAN, PICTURE_STD = 20.0, 10.0
 
 
 @dataclass(frozen=True)
@@ -37,6 +44,8 @@ class View:
     match: float | None = None  # edge correlation with the closest training first frame
     match_floor: float | None = None  # below this the live view is another scene
     frames: int = 0  # training first frames the match was measured against
+    live_grey: tuple[float, float] | None = None  # live frame's mean and spread, 0-255 grey
+    ref_grey: tuple[float, float] | None = None  # the reference's
 
 
 def _gray(img: np.ndarray) -> np.ndarray:
@@ -174,12 +183,32 @@ def compare_view(live: np.ndarray, ref: np.ndarray, frames: list[np.ndarray] | N
         dx=dx / w, dy=dy / h, light=light, degrees=degrees, scale=scale,
         match=m[0] if m else None, match_floor=m[1] if m else None,
         frames=len(frames) if frames else 0,
+        live_grey=(float(a.mean()), float(a.std())), ref_grey=(float(b.mean()), float(b.std())),
     )  # fmt: skip
+
+
+def blank(v: View) -> bool:
+    """The live frame has no picture (covered, dark or blank) while the reference has one: its
+    shift, tilt and zoom readings are noise."""
+    if not (v.live_grey and v.ref_grey):
+        return False
+    (mean, std), (ref_mean, ref_std) = v.live_grey, v.ref_grey
+    no_picture = mean < BLANK_MEAN or std < BLANK_STD or mean < BLANK_SHARE * ref_mean
+    return no_picture and ref_mean >= PICTURE_MEAN and ref_std >= PICTURE_STD
 
 
 def check_view(v: View) -> list[Warning_]:
     """Warnings for a moved camera or changed light, each with the matching stress severity.
-    Another scene altogether gets one warning: its shift and tilt readings would be noise."""
+    Another scene altogether gets one warning: its shift and tilt readings would be noise. So
+    does a covered, dark or blank frame: there is no picture to read them from."""
+    if blank(v):
+        (mean, std), (ref_mean, ref_std) = v.live_grey, v.ref_grey  # type: ignore[misc]
+        return [Warning_("view", (
+            f"the camera frame looks covered, dark or blank (mean brightness {mean:.0f} and "
+            f"spread {std:.0f} of 255; the reference has {ref_mean:.0f} and {ref_std:.0f}): "
+            "check the lens is uncovered and the camera is connected and streaming, then "
+            "run this again. No shift, tilt or zoom can be read from it."
+        ))]  # fmt: skip
     if v.match is not None and v.match_floor is not None and v.match < v.match_floor:
         light = ""
         if abs(v.light - 1) >= LIGHT_WARN:

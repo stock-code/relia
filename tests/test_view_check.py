@@ -199,3 +199,29 @@ def test_too_few_training_frames_skip_the_scene_check():
     frames = demos_first_frames(2)
     v = compare_view(scene(seed=7), reference_frame(frames), frames)
     assert v.match is None and all(w.issue != "scene" for w in check_view(v))
+
+
+def test_a_covered_or_blank_camera_says_so_and_nothing_else():
+    """A covered lens or a dead stream (lerobot #5712) used to print shift, tilt and zoom read
+    from noise next to "87% darker"; now it is one plain warning."""
+    ref = scene()
+    rng = np.random.default_rng(1)
+    for live in (
+        np.clip(rng.normal(2, 1, ref.shape), 0, 255).astype(np.uint8),  # a covered lens
+        np.zeros_like(ref),  # a black stream
+        np.full_like(ref, 128),  # a flat grey frame: no picture at all
+        perturb_image(ref, "brightness", {"factor": 0.13}, None),  # covered, gain up (PR #28)
+    ):
+        warnings = check_view(compare_view(live, ref))
+        assert len(warnings) == 1, [w.line() for w in warnings]
+        text = warnings[0].line()
+        assert "covered, dark or blank" in text and "camera_shift" not in text
+
+
+def test_a_dim_but_real_picture_is_not_called_covered():
+    ref = scene()
+    dim = perturb_image(ref, "brightness", {"factor": 0.4}, None)
+    lines = [w.line() for w in check_view(compare_view(dim, ref))]
+    assert lines and not any("covered" in x for x in lines)
+    flat_ref = np.full_like(ref, 3)  # a reference that is itself dark: no claim either way
+    assert not any("covered" in w.line() for w in check_view(compare_view(flat_ref, flat_ref)))
