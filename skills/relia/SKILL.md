@@ -42,7 +42,14 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `verdict` (`B better`, `A better`, `can't tell yet`, `no meaningful difference`),
   `p_value`, `episodes_needed` (per policy, when undecided), `sentence`, `pairing`,
   `notices`, `setup_differs`, `sim_to_real` (a paired sim run against an arm run: per-placement
-  counts, else null). Not with `--by-task` or `--sequential`.
+  counts, else null).
+- `relia compare A B --by-task --json`: `run_a`, `run_b`, `mode` (`by_task`), `correction`
+  (`bonferroni`), `tasks` (each `task`, `n`, `k_a`, `k_b`, `diff`, `diff_ci`, `verdict`),
+  `notices`, `setup_differs`. Exit 2 when the runs share no task at baseline.
+- `relia compare A B --sequential --json`: `run_a`, `run_b`, `mode` (`sequential`), `axis`,
+  `severity`, `pairs_used`, `pairs_total`, `stopped_at` (null if undecided), `e_value`,
+  `verdict`, `sentence`, `repeat_note` (when pairs replay starting states, else null),
+  `notices`, `setup_differs`. `--by-task` and `--sequential` don't combine (exit 2).
 - `relia gate MAIN CANDIDATE --json`: `verdict` (`pass`, `fail`, `error`), `exit_code`,
   `cells` (one per shared axis and severity: `cell`, `n_main`, `n_candidate`, `k_main`,
   `k_candidate`, `rate_main`, `rate_candidate`, `diff_ci`, `verdict` = `regression`, `better`,

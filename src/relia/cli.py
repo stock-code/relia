@@ -138,6 +138,13 @@ def _share(text: str) -> float:
     return v
 
 
+def _print_json(obj: dict) -> int:
+    import json
+
+    print(json.dumps(obj, indent=1))
+    return 0
+
+
 def _compare_json(a, b, args, oa, ob, paired, clusters, v, notes) -> int:
     """compare --json: the verdict and the numbers behind it, as the text prints them."""
     import json
@@ -211,8 +218,9 @@ def cmd_compare(args) -> int:
     from relia.setup import differences
     from relia.stats import compare, sequential_paired
 
-    if args.json and (args.by_task or args.sequential):
-        return _json_error("--json works without --by-task and --sequential")
+    if args.by_task and args.sequential:
+        msg = "--by-task and --sequential are separate views: pick one"
+        return _json_error(msg) if args.json else _input_error(msg)
     try:
         a, b = store.read(Path(args.a)), store.read(Path(args.b))
     except (OSError, ValueError) as e:
@@ -232,6 +240,18 @@ def cmd_compare(args) -> int:
 
         rows = per_task_verdicts(a, b)
         an, bn = a[0].run, b[0].run
+        if args.json:
+            if not rows:
+                return _json_error(f"{an} and {bn} share no task at baseline on the same seeds")
+            return _print_json({
+                "run_a": an, "run_b": bn, "mode": "by_task", "correction": "bonferroni",
+                "tasks": [
+                    {"task": r.task, "n": r.n, "k_a": r.a_ok, "k_b": r.b_ok,
+                     "diff": (r.b_ok - r.a_ok) / r.n, "diff_ci": [r.lo, r.hi], "verdict": r.verdict}
+                    for r in rows
+                ],
+                "notices": notes, "setup_differs": differences(a, b),
+            })  # fmt: skip
         print(f"{bn} − {an} by task, intervals for all {len(rows)} tasks at once (Bonferroni):")
         for r in rows:
             v = {"B better": f"{bn} better", "A better": f"{an} better"}.get(r.verdict, r.verdict)
@@ -271,14 +291,23 @@ def cmd_compare(args) -> int:
             [e for e in a if e.cell == key], [e for e in b if e.cell == key]
         )
         if not sa:
-            print("--sequential needs runs that share seeds in this cell")
-            return 2
+            msg = "--sequential needs runs that share seeds in this cell"
+            return _json_error(msg) if args.json else _input_error(msg)
         v = sequential_paired(sa, sb, names=names)
-        if len(sa) < total:
-            from relia.report import repeat_note
+        from relia.report import repeat_note
 
+        note = repeat_note(len(sa), total) if len(sa) < total else None
+        if args.json:
+            return _print_json({
+                "run_a": names[0], "run_b": names[1], "mode": "sequential",
+                "axis": args.axis, "severity": args.severity,
+                "pairs_used": len(sa), "pairs_total": total, "stopped_at": v.stopped_at,
+                "e_value": v.e_value, "verdict": v.decision, "sentence": v.sentence,
+                "repeat_note": note, "notices": notes, "setup_differs": differences(a, b),
+            })  # fmt: skip
+        if note:
             print(v.sentence)
-            print(repeat_note(len(sa), total))
+            print(note)
             return 0
     else:
         v = compare(oa, ob, paired=paired, names=names, clusters=clusters)
