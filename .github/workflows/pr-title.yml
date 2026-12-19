@@ -17,7 +17,11 @@ jobs:
       - name: PR title follows Conventional Commits
         env:
           TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          # Dependabot can't lowercase its "Bump"; its own title shape passes as it is
+          bot='^build\(deps(-dev)?\): Bump .+ from .+ to .+$'
+          if [ "$AUTHOR" = "dependabot[bot]" ] && [[ "$TITLE" =~ $bot ]]; then exit 0; fi
           re='^(feat|fix|docs|style|refactor|perf|test|chore|ci|build|revert)(\([a-z0-9-]+\))?: [a-z0-9].*[^.]$'
           if [[ ! "$TITLE" =~ $re ]] || [ ${#TITLE} -gt 72 ]; then
             echo "PR title must look like 'feat: add walk alignment' (<= 72 chars, no period): $TITLE"

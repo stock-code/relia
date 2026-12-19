@@ -44,3 +44,22 @@ def test_a_title_edit_does_not_cancel_a_running_title_check():
     # A cancelled run stays on the PR next to the new one, and ci-green.sh reads it as not green.
     text = (ROOT / ".github/workflows/pr-title.yml").read_text()
     assert "concurrency:" not in text
+
+
+def _title_check(title: str, author: str) -> int:
+    import subprocess
+
+    text = (ROOT / ".github/workflows/pr-title.yml").read_text()
+    script = "\n".join(x[10:] for x in text.split("run: |\n", 1)[1].splitlines())
+    env = {"TITLE": title, "AUTHOR": author, "PATH": "/usr/bin:/bin"}
+    return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode
+
+
+def test_dependabot_titles_pass_and_everyone_else_keeps_the_rule():
+    # Dependabot writes "Bump" with a capital, which failed every one of its PRs (PR #5)
+    bump = "build(deps): Bump filelock from 4.2.10 to 4.3.0"
+    assert _title_check(bump, "dependabot[bot]") == 0
+    assert _title_check(bump, "stock-code") == 1  # the exemption is Dependabot's alone
+    assert _title_check("build(deps): Bump x", "dependabot[bot]") == 1  # only its own shape
+    assert _title_check("fix(review): take the rows file", "stock-code") == 0
+    assert _title_check("Fix stuff.", "stock-code") == 1
