@@ -41,3 +41,19 @@ def test_browser_tools_and_grouped_commands():
 def test_no_stale_private_repo_comments():
     for f in (".github/workflows/ci.yml", ".github/workflows/sim.yml", "CLAUDE.md"):
         assert "private repo" not in (ROOT / f).read_text(), f
+
+
+def test_commands_are_written_for_a_pip_install():
+    # A PyPI user has no checkout and no uv: commands are bare `relia`, with one note for checkouts.
+    assert README.count("uv run relia") <= 1, "write `relia ...`; uv run is for the checkout note"
+
+
+def test_commands_that_need_no_extra_come_first():
+    # The zero-GPU commands (pip install relia-robotics, Python 3.12+) before the [sim] ones.
+    order = [README.index(f"### {g}") for g in (
+        "Audit datasets and eval commands",
+        "Compare, rank and gate in CI",
+        "Real robot (SO-101)",
+        "Evaluate and stress-test",
+    )]  # fmt: skip
+    assert order == sorted(order), "core sections first, simulator sections after"
