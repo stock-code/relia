@@ -45,7 +45,8 @@ def documented(paths=DOCS) -> list[tuple[str, str, str]]:
     for path in paths:
         for code in _code(path.read_text()):
             for line in code.splitlines():
-                for m in re.finditer(r"\brelia ([a-z][a-z-]*)([^|;#]*)", line):
+                # `inspect-robots analyze relia LOG`: relia there is an analyzer, not a command
+                for m in re.finditer(r"(?<!analyze )\brelia ([a-z][a-z-]*)([^|;#]*)", line):
                     args = re.sub(r"'[^']*'|\"[^\"]*\"", "", m.group(2))
                     for flag in re.findall(r"(?<![\w.=-])--[a-z][a-z0-9-]*(?![\w.-])", args):
                         found.append((path.name, m.group(1), flag))

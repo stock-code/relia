@@ -143,7 +143,14 @@ def import_inspect_robots(
     the scorer's value is at least `threshold`. Abstained (None) and errored ({}) trials are
     skipped. Failures carry the termination reason the run stated, not an inferred label.
     """
-    d = json.loads(Path(path).read_text())
+    return inspect_robots_rows(json.loads(Path(path).read_text()), run, scorer, threshold)
+
+
+def inspect_robots_rows(
+    d: dict, run: str, scorer: str | None = None, threshold: float = 1.0
+) -> list[store.Episode]:
+    """`import_inspect_robots` on a log already loaded: the file's JSON, or `EvalLog.to_dict()`
+    (the inspect-robots analyzer passes the log re-scored from its annotations)."""
     ev = d["eval"]
     names = [r["name"] for r in ev.get("rubrics", [])]
     capability = [r["name"] for r in ev.get("rubrics", []) if r.get("kind") == "capability"]

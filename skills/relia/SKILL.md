@@ -21,6 +21,7 @@ as the difference is clear. Install it with `pip install relia-robotics` (Python
 | Before a real-arm session | `relia check-robot`, `relia check-calibration` (`--against <recorded.json>`: compare with the calibration the demos were recorded with, any arm), `relia check-view <dataset> --capture 0` | 0 pass, 1 a warning (check-view: 2 bad input or no sim extra) |
 | Every session, automatically | `relia guard --calibration <json> --calibration-ref <recorded json> --ref-image ref.png --capture 0 -- <your command>` (a live frame of another size is resized; also `--policy`, `--eval-cmd`; `--force` overrides; no command: a gate; `--json` when nothing starts) | the command's own code when it starts; 1 a check blocked it; 2 bad input |
 | Rows from elsewhere (lerobot-eval, inspect-robots, a CSV) | `relia import <path> --name <run> --out <dir>` | 0, 2 bad input |
+| inspect-robots logs, without leaving inspect-robots | `inspect-robots analyze relia <log.json>... --json --out <dir>` (writes `reliability-card.md`; operator re-judgements count) | inspect-robots' own |
 | Is B better than A (rows exist) | `relia compare <a rows> <b rows> --json` | 0 verdict printed, 2 no shared cell or bad input |
 | Several checkpoints, same seeds | `relia pick`, `relia rank --json` | 0, 2 bad input |
 | Two policies, run until clear | `relia race` (sim), `relia race-real` (an arm, with a person) | 0, 2 bad input |

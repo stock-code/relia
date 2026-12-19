@@ -29,6 +29,9 @@ Documentation = "https://github.com/stock-code/relia#readme"
 [project.scripts]
 relia = "relia.cli:main"
 
+[project.entry-points."inspect_robots.analyzers"]
+relia = "relia.core.inspect_plugin:ReliaAnalyzer"
+
 [project.optional-dependencies]
 # Heavy: torch + MuJoCo sims. CI installs it only for the sim job (.github/workflows/sim.yml); the core (stats, taxonomy, report) runs without it.
 # lerobot 0.7.0 pins numpy<2.3, so the simulators stay on Python 3.12-3.13.
