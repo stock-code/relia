@@ -482,10 +482,26 @@ def cmd_check_robot(args) -> int:
     return 0 if _robot_checks(args.policy, args.camera, args.rename_map or "") else 1
 
 
-def cmd_check_calibration(args) -> int:
-    from relia.calibration import report
+def _calibration_check(current: str, recorded: str | None, tolerance: float):
+    """(lines, ok): against the recorded calibration when given, else the simulator's zeros.
+    Unreadable files raise ValueError."""
+    from relia.calibration import report, report_diff
 
-    lines, ok = report(Path(args.calibration), args.tolerance)
+    try:
+        if recorded:
+            return report_diff(Path(current), Path(recorded), tolerance)
+        return report(Path(current), tolerance)
+    except (OSError, ValueError, AttributeError) as exc:  # JSONDecodeError is a ValueError
+        which = f"{current} or {recorded}" if recorded else current
+        raise ValueError(f"can't read the calibration {which}: {exc}") from None
+
+
+def cmd_check_calibration(args) -> int:
+    try:
+        lines, ok = _calibration_check(args.calibration, args.against, args.tolerance)
+    except ValueError as exc:
+        print(f"relia: check-calibration: {exc}", file=sys.stderr)
+        return 2
     print("\n".join(lines))
     return 0 if ok else 1
 
@@ -496,6 +512,8 @@ def _read_frame(path: str):
 
     if path.lower().endswith(".npy"):
         img = np.load(path, allow_pickle=False)
+        if img.ndim == 3 and img.shape[2] == 4:  # RGBA: a camera frame has no alpha
+            img = img[..., :3]
     else:
         try:
             from PIL import Image
@@ -509,19 +527,25 @@ def _read_frame(path: str):
     return img
 
 
+def _resize(img, w: int, h: int):
+    """Nearest-neighbour resize with numpy alone (no Pillow or OpenCV needed)."""
+    import numpy as np
+
+    rows = (np.arange(h) * img.shape[0] / h).astype(int)
+    cols = (np.arange(w) * img.shape[1] / w).astype(int)
+    return img[rows][:, cols]
+
+
 def _guard_checks(args) -> list[dict]:
     """Each requested pre-run check: {"check", "ok", "lines"}. Bad input raises ValueError."""
     import io
     from contextlib import redirect_stdout
 
     out = []
+    if args.calibration_ref and not args.calibration:
+        raise ValueError("--calibration-ref needs --calibration (the current calibration file)")
     if args.calibration:
-        from relia.calibration import report
-
-        try:
-            lines, ok = report(Path(args.calibration), args.tolerance)
-        except (OSError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
-            raise ValueError(f"can't read --calibration {args.calibration}: {exc}") from None
+        lines, ok = _calibration_check(args.calibration, args.calibration_ref, args.tolerance)
         out.append({"check": "calibration", "ok": ok, "lines": lines})
     if args.ref_image:
         from relia.view_check import check_view, compare_view
@@ -539,12 +563,21 @@ def _guard_checks(args) -> list[dict]:
                     raise ValueError("--capture needs OpenCV: pip install opencv-python") from None
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
+        notes = []
         if live.shape[:2] != ref.shape[:2]:
             (lh, lw), (h, w) = live.shape[:2], ref.shape[:2]
-            raise ValueError(f"the live frame is {lw}x{lh} and the reference {w}x{h}: use one size")
+            notes.append(f"the live frame is {lw}x{lh} and the reference {w}x{h}: resized to "
+                         f"{w}x{h} to compare")  # fmt: skip
+            if abs((lw / lh) / (w / h) - 1) > 0.05:
+                notes.append(
+                    "another shape, so the frame is stretched and the shift and zoom below are "
+                    f"not trustworthy: set the camera to {w}x{h}, as the reference"
+                )
+            live = _resize(live, w, h)
         v = compare_view(live, ref)
         warnings = check_view(v)
         lines = [
+            *notes,
             f"view: moved {v.dx:+.1%} of the width, {v.dy:+.1%} of the height; tilted "
             f"{v.degrees:+.1f}°; {v.scale:.0%} of the reference size; brightness {v.light:.0%}",
             *(w_.line() for w_ in warnings),
@@ -1544,23 +1577,62 @@ def _reference_view(ds, key: str, episodes: int):
     return reference_frame(frames), frames
 
 
-def _grab_frame(source: str, size: tuple[int, int] | None = None):
+def _grab_frame(source: str, size: tuple[int, int] | None = None, settle_s: float = 1.5):
     """One settled RGB frame from an OpenCV camera (an index like "0", or a device path), at
     `size` (width, height) when given: OpenCV's default is often 640x480 whatever the camera
     was recorded at, and a stretched frame reads as shift and zoom."""
     import cv2
 
     cap = cv2.VideoCapture(int(source) if str(source).isdigit() else str(source))
-    if size is not None:
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
-    ok, bgr = False, None
-    for _ in range(10):  # let exposure settle
-        ok, bgr = cap.read()
-    cap.release()
-    if not ok:
-        raise SystemExit(f"relia: could not read a frame from camera {source}")
+    try:
+        if not cap.isOpened():
+            hint = (
+                " (macOS: allow camera access for the app running this, in System Settings > "
+                "Privacy & Security > Camera, then restart it)"
+                if sys.platform == "darwin"
+                else ""
+            )
+            raise OSError(f"could not open camera {source}{hint}")
+        if size is not None:
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
+        bgr = _settled_frame(cap.read, settle_s)
+    finally:
+        cap.release()
+    if bgr is None:
+        raise OSError(f"could not read a frame from camera {source}")
     return bgr[..., ::-1]
+
+
+def _grab_frame_or_exit(source: str, size: tuple[int, int] | None = None):
+    try:
+        return _grab_frame(source, size)
+    except OSError as exc:
+        raise SystemExit(f"relia: {exc}") from None
+
+
+def _settled_frame(read, settle_s: float = 1.5, clock=None):
+    """Read frames until auto-exposure settles: at least 10 frames and 0.5 s, then until the
+    mean brightness of three frames in a row agrees within 2%, or `settle_s` runs out. UVC
+    webcams can take over a second to settle, and an early frame reads as a darker scene.
+    Returns the last good frame, or None if none was read."""
+    import time
+
+    clock = clock or time.monotonic
+    start, frame, means, n = clock(), None, [], 0
+    while True:
+        ok, img = read()
+        n += 1
+        if ok and img is not None:
+            frame = img
+            means.append(float(img.mean()))
+        elapsed = clock() - start
+        if elapsed >= settle_s or (n >= 30 and frame is None):
+            return frame
+        last = means[-3:]
+        if n >= 10 and elapsed >= 0.5 and len(last) == 3:
+            if max(last) - min(last) <= 0.02 * max(max(last), 1.0):
+                return frame
 
 
 def _measure_view(cam: str, live, ref, frames):
@@ -1635,7 +1707,7 @@ def _check_view(args) -> int:
     key = _camera_key(ds, args.camera)
     ref, frames = _reference_view(ds, key, args.episodes)
     if args.capture is not None:
-        live = _grab_frame(str(args.capture), (ref.shape[1], ref.shape[0]))
+        live = _grab_frame_or_exit(str(args.capture), (ref.shape[1], ref.shape[0]))
     else:
         from PIL import Image
 
@@ -1737,7 +1809,7 @@ def _view_preflight(args) -> dict:
     view, blocked = {}, False
     for cam in both:
         ref, frames = _reference_view(ds, f"observation.images.{cam}", args.demos_episodes)
-        live = _grab_frame(live_cams[cam][0], live_cams[cam][1])
+        live = _grab_frame_or_exit(live_cams[cam][0], live_cams[cam][1])
         v, warnings = _measure_view(cam, live, ref, frames)
         view[cam] = {
             "dx": round(float(v.dx), 4), "dy": round(float(v.dy), 4),
@@ -2340,6 +2412,12 @@ def main(argv: list[str] | None = None) -> int:
         help="lerobot calibration JSON, e.g. "
         "~/.cache/huggingface/lerobot/calibration/robots/so_follower/<id>.json",
     )
+    cc.add_argument(
+        "--against",
+        metavar="RECORDED_JSON",
+        help="the calibration the demos were recorded with: compare joint by joint (any robot) "
+        "instead of against the simulator",
+    )
     cc.add_argument("--tolerance", type=float, default=5.0, help="degrees")
     cc.set_defaults(fn=cmd_check_calibration)
 
@@ -2350,6 +2428,10 @@ def main(argv: list[str] | None = None) -> int:
         "failure stops the command from starting (exit 1). Without a command it is a gate.",
     )
     gd.add_argument("--calibration", help="lerobot calibration JSON (as check-calibration)")
+    gd.add_argument(
+        "--calibration-ref",
+        help="--calibration: the calibration recorded with the demos, compared joint by joint",
+    )
     gd.add_argument("--tolerance", type=float, default=5.0, help="--calibration: degrees")
     gd.add_argument("--ref-image", help="reference frame (.png/.jpg via Pillow, or .npy)")
     gd.add_argument("--live-image", help="a live frame saved now, same size as the reference")

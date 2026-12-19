@@ -79,3 +79,73 @@ def test_the_help_points_at_lerobots_calibration_folder(capsys):
         main(["check-calibration", "--help"])
     said = capsys.readouterr().out
     assert "robots/so_follower/" in said and "so101_follower/" not in said
+
+
+def _shift(cal, joint, field_deltas):
+    out = json.loads(json.dumps(cal))
+    for f, deg in field_deltas.items():
+        out[joint][f] += round(deg * TICKS / 360)
+    return out
+
+
+def _pair(tmp_path, current, recorded):
+    c, r = tmp_path / "current.json", tmp_path / "recorded.json"
+    c.write_text(json.dumps(current))
+    r.write_text(json.dumps(recorded))
+    return str(c), str(r)
+
+
+def test_against_an_identical_recorded_calibration_passes(tmp_path, capsys):
+    c, r = _pair(tmp_path, _cal(), _cal())
+    assert main(["check-calibration", c, "--against", r]) == 0
+    out = capsys.readouterr().out
+    assert "simulator" not in out and "within 5°" in out
+
+
+def test_a_shift_that_keeps_the_sweep_width_fails_against_the_recording(tmp_path, capsys):
+    """lerobot #5082: recalibrated between recording and inference, both stops 20° over.
+    The sim check can't see it (same width); --against names the joint and the shift."""
+    moved = _shift(_cal(), "elbow_flex", {"range_min": 20, "range_max": 20})
+    c, r = _pair(tmp_path, moved, _cal())
+    assert main(["check-calibration", c]) == 0  # the old check passes it
+    capsys.readouterr()
+    assert main(["check-calibration", c, "--against", r]) == 1
+    out = capsys.readouterr().out
+    assert "elbow_flex" in out and "center +20.0°" in out
+
+
+def test_a_homing_offset_shift_fails(tmp_path, capsys):
+    c, r = _pair(tmp_path, _shift(_cal(), "wrist_roll", {"homing_offset": 15}), _cal())
+    assert main(["check-calibration", c, "--against", r]) == 1
+    assert "homing_offset +15.0°" in capsys.readouterr().out
+
+
+def test_a_missing_joint_or_reversed_drive_mode_fails(tmp_path, capsys):
+    less = _cal()
+    del less["gripper"]
+    c, r = _pair(tmp_path, less, _cal())
+    assert main(["check-calibration", c, "--against", r]) == 1
+    assert "gripper" in capsys.readouterr().out
+    flipped = _cal()
+    flipped["wrist_flex"]["drive_mode"] = 1
+    c, r = _pair(tmp_path, flipped, _cal())
+    assert main(["check-calibration", c, "--against", r]) == 1
+    assert "drive_mode 0 -> 1" in capsys.readouterr().out
+
+
+def test_any_robots_joint_names_work(tmp_path):
+    arm = {"left_waist": {"id": 1, "drive_mode": 0, "homing_offset": 10, "range_min": 100,
+                          "range_max": 3900}}  # fmt: skip
+    c, r = _pair(tmp_path, arm, arm)
+    assert main(["check-calibration", c, "--against", r]) == 0
+    c, r = _pair(tmp_path, _shift(arm, "left_waist", {"range_min": 9, "range_max": 9}), arm)
+    assert main(["check-calibration", c, "--against", r]) == 1
+
+
+def test_an_unreadable_recording_exits_2(tmp_path, capsys):
+    c, _ = _pair(tmp_path, _cal(), _cal())
+    junk = tmp_path / "junk.json"
+    junk.write_text("{nope")
+    for r in (str(junk), str(tmp_path / "missing.json")):
+        assert main(["check-calibration", c, "--against", r]) == 2
+        assert "Traceback" not in capsys.readouterr().err

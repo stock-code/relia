@@ -87,3 +87,79 @@ def report(path: Path, tolerance_deg: float = 5.0) -> tuple[list[str], bool]:
             "swept ranges; the physical stops themselves were not checked)."
         )
     return lines, not bad
+
+
+# The fields lerobot saves per motor that set where a joint's zero and stops are.
+_FIELDS = ("homing_offset", "range_min", "range_max")
+
+
+def _deg(ticks: float) -> float:
+    return ticks * 360 / TICKS
+
+
+def diff_calibrations(current: dict, reference: dict, tolerance_deg: float = 5.0) -> list[dict]:
+    """Per joint, how far a calibration moved from the one recorded with the demos, in degrees.
+
+    Any robot: joints are matched by name. Each row is {"joint", "ok", "problem", "deltas"},
+    where deltas holds homing_offset, range_min, range_max and center (the swept middle, which
+    is lerobot's zero in degrees mode). A recalibration that shifts both stops by 20° keeps the
+    sweep width, so check() can't see it; this does."""
+    rows = []
+    for name in sorted(set(reference) | set(current)):
+        ref, cur = reference.get(name), current.get(name)
+        if not isinstance(ref, dict) or not isinstance(cur, dict):
+            missing = "the current" if not isinstance(cur, dict) else "the recorded"
+            rows.append({"joint": name, "ok": False, "deltas": {},
+                         "problem": f"not in {missing} calibration"})  # fmt: skip
+            continue
+        try:
+            d = {f: _deg(float(cur[f]) - float(ref[f])) for f in _FIELDS}
+            d["center"] = _deg(
+                (float(cur["range_min"]) + float(cur["range_max"])
+                 - float(ref["range_min"]) - float(ref["range_max"])) / 2
+            )  # fmt: skip
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{name}: not a lerobot motor calibration ({exc!r})") from None
+        problem = None
+        if cur.get("drive_mode") != ref.get("drive_mode"):
+            problem = f"drive_mode {ref.get('drive_mode')} -> {cur.get('drive_mode')}: reversed"
+        else:
+            moved = [f for f, v in d.items() if abs(v) > tolerance_deg]
+            if moved:
+                problem = "moved " + ", ".join(f"{f} {d[f]:+.1f}°" for f in moved)
+        rows.append({"joint": name, "ok": problem is None, "deltas": d, "problem": problem})
+    return rows
+
+
+def report_diff(
+    current_path: Path, reference_path: Path, tolerance_deg: float = 5.0
+) -> tuple[list[str], bool]:
+    """Lines to print and whether the current calibration matches the recorded one."""
+    cur = json.loads(Path(current_path).read_text())
+    ref = json.loads(Path(reference_path).read_text())
+    if not isinstance(cur, dict) or not isinstance(ref, dict) or not ref:
+        raise ValueError("a calibration file is a JSON object of motors")
+    rows = diff_calibrations(cur, ref, tolerance_deg)
+    lines = []
+    for r in rows:
+        if r["deltas"]:
+            c = r["deltas"]["center"]
+            line = f"{r['joint']:14s} zero {c:+6.1f}°"
+        else:
+            line = f"{r['joint']:14s}"
+        lines.append(line + ("" if r["ok"] else f"  FAILED: {r['problem']}"))
+    bad = [r["joint"] for r in rows if not r["ok"]]
+    if bad:
+        lines.append(
+            f"{len(bad)} joint{'s differ' if len(bad) != 1 else ' differs'} from the calibration "
+            f"the demos were recorded with (more than {tolerance_deg:g}°): "
+            + ", ".join(bad)
+            + ". The policy would aim that far off. Restore the recorded calibration file, or "
+            "recalibrate and re-record."
+        )
+    else:
+        lines.append(
+            f"All {len(rows)} joints within {tolerance_deg:g}° of the recorded calibration "
+            "(the file only; the arm itself was not moved)."
+        )
+    return lines, not bad
