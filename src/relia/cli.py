@@ -9,6 +9,12 @@ import sys
 from pathlib import Path
 
 from relia.axes import ENVS
+from relia.calibration import check_file as _calibration_check
+from relia.camera import grab_frame_or_exit as _grab_frame_or_exit
+from relia.camera import measure_view as _measure_view
+from relia.camera import parse_cameras as _cameras
+from relia.guard import run_checks as _guard_checks
+from relia.robot_check import report_policies as _robot_checks
 
 DEFAULT_SEVERITIES = (0.25, 0.5, 1.0)
 
@@ -392,34 +398,6 @@ def cmd_race_eval(args) -> int:
     return 0
 
 
-def _cameras(specs: list[str] | None) -> dict[str, tuple[str, tuple[int, int]]]:
-    """--camera NAME=INDEX[:WIDTHxHEIGHT] (default 640x480) -> {name: (index, (w, h))}."""
-    out = {}
-    for spec in specs or []:
-        name, rest = spec.split("=", 1)
-        index, _, size = rest.partition(":")
-        w, h = (int(v) for v in (size or "640x480").lower().split("x"))
-        out[name] = (index, (w, h))
-    return out
-
-
-def _robot_checks(policies: list[str], specs: list[str] | None, rename: str = "") -> bool:
-    """Print what check_robot finds for each policy; True when nothing blocks."""
-    from relia.preflight import _rename_map, load_config
-    from relia.robot_check import check_robot
-
-    cams = {n: wh for n, (_, wh) in _cameras(specs).items()}
-    ok = True
-    for p in policies:
-        blocking, warnings = check_robot(load_config(p), cams, rename=_rename_map(rename))
-        status = "blocked" if blocking else ("check" if warnings else "ok")
-        print(f"{p}: {status}")
-        for w in blocking + warnings:
-            print(w.line())
-        ok = ok and not blocking
-    return ok
-
-
 def cmd_drift(args) -> int:
     from relia import drift, store
     from relia.demo import notices
@@ -482,20 +460,6 @@ def cmd_check_robot(args) -> int:
     return 0 if _robot_checks(args.policy, args.camera, args.rename_map or "") else 1
 
 
-def _calibration_check(current: str, recorded: str | None, tolerance: float):
-    """(lines, ok): against the recorded calibration when given, else the simulator's zeros.
-    Unreadable files raise ValueError."""
-    from relia.calibration import report, report_diff
-
-    try:
-        if recorded:
-            return report_diff(Path(current), Path(recorded), tolerance)
-        return report(Path(current), tolerance)
-    except (OSError, ValueError, AttributeError) as exc:  # JSONDecodeError is a ValueError
-        which = f"{current} or {recorded}" if recorded else current
-        raise ValueError(f"can't read the calibration {which}: {exc}") from None
-
-
 def cmd_check_calibration(args) -> int:
     try:
         lines, ok = _calibration_check(args.calibration, args.against, args.tolerance)
@@ -504,109 +468,6 @@ def cmd_check_calibration(args) -> int:
         return 2
     print("\n".join(lines))
     return 0 if ok else 1
-
-
-def _read_frame(path: str):
-    """An image file as an RGB uint8 array: .npy with numpy alone, anything else via Pillow."""
-    import numpy as np
-
-    if path.lower().endswith(".npy"):
-        img = np.load(path, allow_pickle=False)
-        if img.ndim == 3 and img.shape[2] == 4:  # RGBA: a camera frame has no alpha
-            img = img[..., :3]
-    else:
-        try:
-            from PIL import Image
-        except ModuleNotFoundError:
-            raise ValueError(
-                f"reading {path} needs Pillow (pip install pillow), or save the frame as .npy"
-            ) from None
-        img = np.asarray(Image.open(path).convert("RGB"))
-    if img.ndim not in (2, 3) or img.size == 0:
-        raise ValueError(f"{path} is not an image (shape {img.shape})")
-    return img
-
-
-def _resize(img, w: int, h: int):
-    """Nearest-neighbour resize with numpy alone (no Pillow or OpenCV needed)."""
-    import numpy as np
-
-    rows = (np.arange(h) * img.shape[0] / h).astype(int)
-    cols = (np.arange(w) * img.shape[1] / w).astype(int)
-    return img[rows][:, cols]
-
-
-def _guard_checks(args) -> list[dict]:
-    """Each requested pre-run check: {"check", "ok", "lines"}. Bad input raises ValueError."""
-    import io
-    from contextlib import redirect_stdout
-
-    out = []
-    if args.calibration_ref and not args.calibration:
-        raise ValueError("--calibration-ref needs --calibration (the current calibration file)")
-    if args.calibration:
-        lines, ok = _calibration_check(args.calibration, args.calibration_ref, args.tolerance)
-        out.append({"check": "calibration", "ok": ok, "lines": lines})
-    if args.ref_image:
-        from relia.view_check import check_view, compare_view
-
-        if not args.live_image and args.capture is None:
-            raise ValueError("--ref-image needs a live frame: --live-image FILE or --capture INDEX")
-        try:
-            ref = _read_frame(args.ref_image)
-            if args.live_image:
-                live = _read_frame(args.live_image)
-            else:
-                try:
-                    live = _grab_frame(str(args.capture), (ref.shape[1], ref.shape[0]))
-                except ModuleNotFoundError:
-                    raise ValueError("--capture needs OpenCV: pip install opencv-python") from None
-        except OSError as exc:
-            raise ValueError(f"can't read a frame: {exc}") from None
-        notes = []
-        if live.shape[:2] != ref.shape[:2]:
-            (lh, lw), (h, w) = live.shape[:2], ref.shape[:2]
-            notes.append(f"the live frame is {lw}x{lh} and the reference {w}x{h}: resized to "
-                         f"{w}x{h} to compare")  # fmt: skip
-            if abs((lw / lh) / (w / h) - 1) > 0.05:
-                notes.append(
-                    "another shape, so the frame is stretched and the shift and zoom below are "
-                    f"not trustworthy: set the camera to {w}x{h}, as the reference"
-                )
-            live = _resize(live, w, h)
-        v = compare_view(live, ref)
-        warnings = check_view(v)
-        lines = [
-            *notes,
-            f"view: moved {v.dx:+.1%} of the width, {v.dy:+.1%} of the height; tilted "
-            f"{v.degrees:+.1f}°; {v.scale:.0%} of the reference size; brightness {v.light:.0%}",
-            *(w_.line() for w_ in warnings),
-        ]
-        out.append({"check": "view", "ok": not warnings, "lines": lines})
-    if args.policy:
-        buf = io.StringIO()
-        try:
-            with redirect_stdout(buf):
-                ok = _robot_checks(args.policy, args.camera, args.rename_map or "")
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"can't read --policy: {exc}") from None
-        out.append({"check": "robot", "ok": ok, "lines": buf.getvalue().splitlines()})
-    if args.eval_cmd:
-        import shlex
-
-        from relia.preflight import load_config, parse, preflight
-
-        try:
-            cmd = shlex.split(args.eval_cmd)
-            flags = parse(cmd)
-            path = flags.get("policy.path") or flags.get("model.repo_or_path")
-            if not path:
-                raise ValueError("--eval-cmd needs the command's --policy.path to read its config")
-            warnings = preflight(cmd, load_config(path))
-        except OSError as exc:
-            raise ValueError(f"--eval-cmd: {exc}") from None
-        out.append({"check": "eval", "ok": not warnings, "lines": [w.line() for w in warnings]})
-    return out
 
 
 def cmd_guard(args) -> int:
@@ -1575,111 +1436,6 @@ def _reference_view(ds, key: str, episodes: int):
         img = ds[ds.meta.episodes[e]["dataset_from_index"]][key].numpy()  # CxHxW, 0-1
         frames.append((np.moveaxis(img, 0, -1) * 255).round().astype(np.uint8))
     return reference_frame(frames), frames
-
-
-def _grab_frame(source: str, size: tuple[int, int] | None = None, settle_s: float = 1.5):
-    """One settled RGB frame from an OpenCV camera (an index like "0", or a device path), at
-    `size` (width, height) when given: OpenCV's default is often 640x480 whatever the camera
-    was recorded at, and a stretched frame reads as shift and zoom."""
-    import cv2
-
-    cap = cv2.VideoCapture(int(source) if str(source).isdigit() else str(source))
-    try:
-        if not cap.isOpened():
-            hint = (
-                " (macOS: allow camera access for the app running this, in System Settings > "
-                "Privacy & Security > Camera, then restart it)"
-                if sys.platform == "darwin"
-                else ""
-            )
-            raise OSError(f"could not open camera {source}{hint}")
-        if size is not None:
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
-        bgr = _settled_frame(cap.read, settle_s)
-    finally:
-        cap.release()
-    if bgr is None:
-        raise OSError(f"could not read a frame from camera {source}")
-    return bgr[..., ::-1]
-
-
-def _grab_frame_or_exit(source: str, size: tuple[int, int] | None = None):
-    try:
-        return _grab_frame(source, size)
-    except OSError as exc:
-        raise SystemExit(f"relia: {exc}") from None
-
-
-def _settled_frame(read, settle_s: float = 1.5, clock=None):
-    """Read frames until auto-exposure settles: at least 10 frames and 0.5 s, then until the
-    mean brightness of three frames in a row agrees within 2%, or `settle_s` runs out. UVC
-    webcams can take over a second to settle, and an early frame reads as a darker scene.
-    Returns the last good frame, or None if none was read."""
-    import time
-
-    clock = clock or time.monotonic
-    start, frame, means, n = clock(), None, [], 0
-    while True:
-        ok, img = read()
-        n += 1
-        if ok and img is not None:
-            frame = img
-            means.append(float(img.mean()))
-        elapsed = clock() - start
-        if elapsed >= settle_s or (n >= 30 and frame is None):
-            return frame
-        last = means[-3:]
-        if n >= 10 and elapsed >= 0.5 and len(last) == 3:
-            if max(last) - min(last) <= 0.02 * max(max(last), 1.0):
-                return frame
-
-
-def _measure_view(cam: str, live, ref, frames):
-    """Compare a live frame with the training view; print what moved and the warnings."""
-    import numpy as np
-
-    from relia.preflight import Warning_
-    from relia.view_check import MATCH_WEAK, check_view, compare_view
-
-    stretched = []
-    if live.shape[:2] != ref.shape[:2]:
-        from PIL import Image
-
-        (lh, lw), (h, w) = live.shape[:2], ref.shape[:2]
-        if abs((lw / lh) / (w / h) - 1) > 0.05:
-            stretched = [Warning_("aspect", (
-                f"{cam}: the camera gave {lw}x{lh} and the training frames are {w}x{h}, another "
-                "shape: the frame is stretched to fit, so the shift and zoom below are not "
-                f"trustworthy. Set the camera to {w}x{h}, as recorded (race-real: "
-                f"--camera {cam}=INDEX:{w}x{h}); if it was asked and gave {lw}x{lh}, it may "
-                "not support that size."
-            ))]  # fmt: skip
-            print(stretched[0].line())
-        live = np.asarray(Image.fromarray(live).resize((w, h), Image.BILINEAR))
-    v = compare_view(live, ref, frames)
-    n = len(frames)
-    if v.match is not None and v.match_floor is not None and v.match < v.match_floor:
-        print(f"{cam} vs the first frame of {n} training episodes: another scene.")
-        warnings = check_view(v)
-        for w_ in warnings:
-            print(w_.line())
-        return v, stretched + warnings
-    print(f"{cam} vs the first frame of {n} training episodes: moved {v.dx:+.1%} of the "
-          f"width, {v.dy:+.1%} of the height; tilted {v.degrees:+.1f}°; {v.scale:.0%} of the "
-          f"training size; brightness {v.light:.0%} of training.")  # fmt: skip
-    if v.match is not None and v.match_floor is not None and v.match_floor < MATCH_WEAK:
-        print(f"Scene not checked: the training first frames vary too much to tell another "
-              f"scene apart (they match each other at {v.match_floor:.2f}).")  # fmt: skip
-    elif v.match is not None:
-        print(f"Same scene as training: edge match {v.match:.2f} (another scene scores below "
-              f"{v.match_floor:.2f}).")  # fmt: skip
-    warnings = check_view(v)
-    for w_ in warnings:
-        print(w_.line())
-    if not warnings and not stretched:
-        print("Within 3% shift, 3° tilt, 5% zoom and 20% light of training: no warning.")
-    return v, stretched + warnings
 
 
 def cmd_check_view(args) -> int:
