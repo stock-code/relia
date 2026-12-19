@@ -1188,19 +1188,35 @@ def _camera_key(ds, camera: str | None) -> str:
 
 def _checked_demos(LeRobotDataset, args):
     """The dataset's camera key and its demo check."""
+    return _checked_cameras(LeRobotDataset, args)[0]
+
+
+def _checked_cameras(LeRobotDataset, args) -> list:
+    """(camera key, demo check) for --camera, or for every camera with --camera all: the
+    dataset is opened and its actions read once; each camera's first frames are checked on
+    their own."""
     import numpy as np
 
-    from relia.demos import Demo, action_names, check
+    from relia import demos as demos_mod
 
     ds = _open_dataset(LeRobotDataset, args)
-    key = _camera_key(ds, args.camera)
+    if args.camera == "all":
+        keys = sorted(k for k in ds.meta.features if k.startswith("observation.images."))
+        if not keys:
+            raise SystemExit("relia: this dataset has no cameras (no observation.images.*)")
+    else:
+        keys = [_camera_key(ds, args.camera)]
     actions = np.asarray(ds.hf_dataset["action"], dtype=np.float32)
-    demos = []
-    for e in range(ds.meta.total_episodes):
-        lo, hi = ds.meta.episodes[e]["dataset_from_index"], ds.meta.episodes[e]["dataset_to_index"]
-        demos.append(Demo(ds[lo][key].numpy(), actions[lo:hi]))
-    names = action_names(ds.meta.features["action"].get("names"), actions.shape[1])
-    return key, check(demos, names)
+    names = demos_mod.action_names(ds.meta.features["action"].get("names"), actions.shape[1])
+    spans = [
+        (ds.meta.episodes[e]["dataset_from_index"], ds.meta.episodes[e]["dataset_to_index"])
+        for e in range(ds.meta.total_episodes)
+    ]
+    out = []
+    for key in keys:
+        demos = [demos_mod.Demo(ds[lo][key].numpy(), actions[lo:hi]) for lo, hi in spans]
+        out.append((key, demos_mod.check(demos, names)))
+    return out
 
 
 def cmd_check_demos(args) -> int:
@@ -1235,6 +1251,31 @@ def cmd_check_demos(args) -> int:
             return _checked_demos(LeRobotDataset, a)
 
     bad = (ValueError, OSError, KeyError, SystemExit)  # a bad path, camera or dataset
+    if args.camera == "all":
+        if args.compare:
+            return bad_input("--camera all checks one dataset; --compare takes one camera")
+        try:
+            with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
+                results = _checked_cameras(LeRobotDataset, args)
+        except (Exception, SystemExit) as e:
+            if not isinstance(e, bad) and not _is_format_error(e):
+                raise
+            return bad_input(why(e, args.root))
+        flagged = [k for k, r in results if r.contradictory or r.ends_moving >= 0.5]
+        code = 1 if flagged else 0
+        if args.json:
+            cams = [{"camera": k, **to_dict(r)} for k, r in results]
+            print(json.dumps({"dataset": args.root, "cameras": cams, "flagged_cameras": flagged,
+                              "exit_code": code}, indent=2))  # fmt: skip
+            return code
+        for i, (k, r) in enumerate(results):
+            sentence = r.sentence.replace(" " + EPISODES_NOTE, "") if i else r.sentence
+            print(f"{r.n} demos, camera {k.split('.')[-1]}. {sentence}")
+            if not i:
+                print(joint_table(r))  # the actions are the same for every camera
+            elif r.contradictory:
+                print(joint_table(r))
+        return code
     try:
         key, r = checked(args)
     except (Exception, SystemExit) as e:

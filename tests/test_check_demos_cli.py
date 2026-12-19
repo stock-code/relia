@@ -556,3 +556,59 @@ def test_a_pre_2_1_local_folder_is_exit_2_not_lerobots_not_implemented(
     assert "v2.0" in msg and "v2.1" in msg  # lerobot converts from v2.1 only
     assert main(["check-demos", f"{folder}/", "--json"]) == 2  # a trailing slash: one prefix
     assert _json_error_of(capsys).count("ancient") == 1
+
+
+def _two_cams(monkeypatch, flag=None):
+    """A wrist + scene dataset; `flag` names a camera whose check reads contradictory."""
+    import dataclasses
+
+    import relia.demos as demos
+
+    install(monkeypatch, cams=("wrist", "scene"), names=["a.pos", "b.pos"])
+    seen = []
+    real = demos.check
+
+    def check(ds_demos, names):
+        r = real(ds_demos, names)
+        cam = ("scene", "wrist")[len(seen) % 2]  # checked in sorted order
+        seen.append(cam)
+        return dataclasses.replace(r, contradictory=list(r.joints[:1])) if cam == flag else r
+
+    monkeypatch.setattr(demos, "check", check)
+    return seen
+
+
+def test_camera_all_checks_every_camera_in_one_run(monkeypatch, capsys):
+    seen = _two_cams(monkeypatch)
+    assert main(["check-demos", "owner/name", "--camera", "all"]) == 0
+    out = capsys.readouterr().out
+    assert seen == ["scene", "wrist"] or sorted(seen) == ["scene", "wrist"]
+    assert "camera scene" in out and "camera wrist" in out
+    assert len(FakeDS.opened) == 1  # the dataset is opened once
+
+
+def test_camera_all_exits_1_when_any_camera_flags(monkeypatch, capsys):
+    _two_cams(monkeypatch, flag="scene")
+    assert main(["check-demos", "owner/name", "--camera", "all"]) == 1
+
+
+def test_camera_all_json(monkeypatch, capsys):
+    _two_cams(monkeypatch, flag="scene")
+    assert main(["check-demos", "owner/name", "--camera", "all", "--json"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert [c["camera"] for c in out["cameras"]] == [
+        "observation.images.scene", "observation.images.wrist"
+    ]  # fmt: skip
+    assert out["flagged_cameras"] == ["observation.images.scene"] and out["exit_code"] == 1
+    assert all("contradictory" in c and "n" in c for c in out["cameras"])
+
+
+def test_camera_all_with_compare_is_refused(monkeypatch, capsys):
+    _two_cams(monkeypatch)
+    assert main(["check-demos", "owner/a", "--camera", "all", "--compare", "owner/b"]) == 2
+    assert "--compare" in capsys.readouterr().err
+
+
+def test_camera_all_with_no_camera_is_bad_input(monkeypatch, capsys):
+    install(monkeypatch, cams=(), names=["a.pos", "b.pos"])
+    assert main(["check-demos", "owner/name", "--camera", "all"]) == 2
