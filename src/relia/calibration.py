@@ -163,3 +163,17 @@ def report_diff(
             "(the file only; the arm itself was not moved)."
         )
     return lines, not bad
+
+
+def check_file(current: str, recorded: str | None, tolerance: float):
+    """(lines, ok): against the recorded calibration when given, else the simulator's zeros.
+    Unreadable files raise ValueError."""
+    from relia.calibration import report, report_diff
+
+    try:
+        if recorded:
+            return report_diff(Path(current), Path(recorded), tolerance)
+        return report(Path(current), tolerance)
+    except (OSError, ValueError, AttributeError) as exc:  # JSONDecodeError is a ValueError
+        which = f"{current} or {recorded}" if recorded else current
+        raise ValueError(f"can't read the calibration {which}: {exc}") from None

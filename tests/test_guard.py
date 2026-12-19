@@ -221,7 +221,7 @@ def test_flags_after_the_double_dash_go_to_the_command_untouched(tmp_path):
 
 
 def test_the_camera_waits_for_exposure_to_settle():
-    from relia.cli import _settled_frame
+    from relia.camera import settled_frame as _settled_frame
 
     t = [0.0]
     levels = iter([10, 30, 60, 90, 110, 120, 125, 128] + [130] * 100)

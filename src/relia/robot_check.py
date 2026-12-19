@@ -92,3 +92,20 @@ def check_task_prompt(config: dict, prompt: str, demo_tasks: list[str]) -> list[
         f"A {config.get('type')} policy reads the prompt, so a different sentence can change "
         "what it does; pass --instruction with the training sentence."
     ))]  # fmt: skip
+
+
+def report_policies(policies: list[str], specs: list[str] | None, rename: str = "") -> bool:
+    """Print what check_robot finds for each policy; True when nothing blocks."""
+    from relia.camera import parse_cameras
+    from relia.preflight import _rename_map, load_config
+
+    cams = {n: wh for n, (_, wh) in parse_cameras(specs).items()}
+    ok = True
+    for p in policies:
+        blocking, warnings = check_robot(load_config(p), cams, rename=_rename_map(rename))
+        status = "blocked" if blocking else ("check" if warnings else "ok")
+        print(f"{p}: {status}")
+        for w in blocking + warnings:
+            print(w.line())
+        ok = ok and not blocking
+    return ok

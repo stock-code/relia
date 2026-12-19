@@ -47,7 +47,7 @@ def stub(monkeypatch, live, cams=("front",)):
         grabbed.append((source, size))
         return live
 
-    monkeypatch.setattr("relia.cli._grab_frame", grab)
+    monkeypatch.setattr("relia.camera.grab_frame", grab)
     arm = real.FakeRobot({"x": 0.9, "y": 0.5}, __import__("random").Random(0))
     monkeypatch.setattr("relia.cli._lerobot_robot", lambda args: arm)
     monkeypatch.setattr("relia.preflight.load_config", lambda p: {"type": "act"})
@@ -165,7 +165,7 @@ def test_grab_frame_sets_the_size_before_reading(monkeypatch):
 
     cv2 = types.SimpleNamespace(VideoCapture=Cap, CAP_PROP_FRAME_WIDTH=3, CAP_PROP_FRAME_HEIGHT=4)
     monkeypatch.setitem(sys.modules, "cv2", cv2)
-    from relia.cli import _grab_frame
+    from relia.camera import grab_frame as _grab_frame
 
     _grab_frame("0", (640, 360))
     assert calls[1:3] == [("set", 3, 640), ("set", 4, 360)]
@@ -173,7 +173,7 @@ def test_grab_frame_sets_the_size_before_reading(monkeypatch):
 
 def test_a_stretched_frame_is_a_warning_not_a_zoom(capsys):
     Image = pytest.importorskip("PIL.Image")  # resizing needs Pillow, not a core dependency
-    from relia.cli import _measure_view
+    from relia.camera import measure_view as _measure_view
 
     ref = np.ascontiguousarray(SCENE[30:210])  # 320x180: a 16:9 training view
     live = np.asarray(Image.fromarray(ref).resize((320, 240)))  # the same view squeezed into 4:3
