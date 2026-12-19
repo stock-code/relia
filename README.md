@@ -108,6 +108,7 @@ For per-cell `relia pick` folders, give one path or glob per line; the `verdict`
 uv run relia check-demos <dataset dir or owner/name>  # before training: contradictory or cut-off demos
 uv run relia check-demos <before> --compare <after>  # contradiction shares and action ranges, before -> after
 uv run relia check-demos <dataset> --json  # the same as JSON, with the episodes to look at first
+uv run relia check-demos <dataset> --stats-only  # metadata only, no lerobot or torch: near-zero std, features without stats
 uv run relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'  # known traps, before it runs
 uv run relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report

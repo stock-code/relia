@@ -1424,6 +1424,32 @@ def _checked_demos(LeRobotDataset, args):
     return key, check(demos, names)
 
 
+def _check_demo_stats(args, bad_input) -> int:
+    """--stats-only: meta/info.json and meta/stats.json only; no lerobot, no torch."""
+    import json
+
+    from relia import dataset_stats
+
+    if args.compare:
+        return bad_input("--stats-only checks one dataset; drop --compare")
+    try:
+        info, stats = dataset_stats.load(args.root)
+        found = dataset_stats.audit(info, stats)
+    except ValueError as exc:
+        return bad_input(str(exc))
+    except OSError as exc:  # the Hub: offline, a 404 for a private or missing dataset
+        return bad_input(f"{args.root}: could not fetch its metadata: {exc}")
+    code = 1 if found else 0
+    if args.json:
+        print(json.dumps({"dataset": args.root, "verdict": "traps" if found else "ok",
+                          "exit_code": code, "findings": found}, indent=2))  # fmt: skip
+        return code
+    print(dataset_stats.sentence(found))
+    for f in found:
+        print(f"- {f['text']}")
+    return code
+
+
 def cmd_check_demos(args) -> int:
     import contextlib
     import json
@@ -1442,10 +1468,17 @@ def cmd_check_demos(args) -> int:
         msg = str(e).removeprefix("relia: ")
         return msg if msg.startswith((f"{root} ", f"{root}:")) else f"{root}: {msg}"
 
+    if args.stats_only:
+        return _check_demo_stats(args, bad_input)
     try:
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
     except ImportError:
-        return bad_input("check-demos reads LeRobot datasets: " + _missing_extra("lerobot"))
+        return bad_input(
+            "check-demos reads LeRobot datasets: "
+            + _missing_extra("lerobot")
+            + f"; without it, relia check-demos {args.root} --stats-only still checks the "
+            "dataset's metadata (near-zero std, missing stats)"
+        )
 
     from relia.demos import EPISODES_NOTE, changes, compare, joint_table, range_shifts, to_dict
 
@@ -2202,6 +2235,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     cd.add_argument("--compare-repo-id", default="local/dataset", help="its repo id, if a folder")
     cd.add_argument("--compare-camera", help="its camera (default: --camera)")
+    cd.add_argument(
+        "--stats-only",
+        action="store_true",
+        help="only meta/info.json and meta/stats.json: near-zero std, features without stats, "
+        "broken stats (no lerobot or torch needed)",
+    )
     cd.add_argument(
         "--json", action="store_true", help="print the check as JSON (episode indices included)"
     )
