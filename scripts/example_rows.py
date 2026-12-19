@@ -6,7 +6,7 @@ import random
 import sys
 from pathlib import Path
 
-from relia import store
+from relia.core import store
 
 
 def run(name: str, p: float, out: Path, seed: int, axis: str = "baseline", sev: float = 0.0):

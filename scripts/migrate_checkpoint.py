@@ -7,7 +7,7 @@ Usage: python scripts/migrate_checkpoint.py --pretrained-path <hub id or dir> --
 import argparse
 from pathlib import Path
 
-from relia.migrate import convert
+from relia.robot.migrate import convert
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
