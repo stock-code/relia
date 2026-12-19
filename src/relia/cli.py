@@ -608,12 +608,13 @@ def cmd_import(args) -> int:
         print(f"Not imported: {exc}")
         return 2
     if out.exists():
-        have = {(e.task, e.seed) for e in store.read(out)}
-        repeats = [e for e in eps if (e.task, e.seed) in have]
+        have = {(e.task, e.seed, e.cell) for e in store.read(out)}  # another cell may reuse seeds
+        repeats = [e for e in eps if (e.task, e.seed, e.cell) in have]
         if repeats:
+            r = repeats[0]
             print(
                 f"Not imported: {len(repeats)} episodes are already in {out} "
-                f"(first: {repeats[0].task} seed {repeats[0].seed}); was --seed right?"
+                f"(first: {r.task} seed {r.seed}, {r.axis} {r.severity:g}); was --seed right?"
             )
             return 2
     store.append(out, eps)
@@ -989,6 +990,22 @@ def _axis_spec(spec: str) -> str:
         return axis_name(spec)
     except ValueError as e:
         raise argparse.ArgumentTypeError(str(e)) from None
+
+
+def _compare_axis(spec: str) -> str:
+    """compare --axis: relia's own axes in their stored order, or any other name as written
+    (imported CSV rows keep their own axis names, e.g. lighting)."""
+    import argparse
+
+    from relia.axes import axis_name
+
+    spec = spec.strip()
+    if not spec:
+        raise argparse.ArgumentTypeError("--axis needs a name")
+    try:
+        return axis_name(spec)
+    except ValueError:
+        return spec
 
 
 def cmd_pick(args) -> int:
@@ -1794,7 +1811,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("compare", help="is B better than A? (paired on shared seeds)")
     c.add_argument("a")
     c.add_argument("b")
-    c.add_argument("--axis", default="baseline", type=_axis_spec)
+    c.add_argument("--axis", default="baseline", type=_compare_axis)
     c.add_argument("--severity", type=float, default=0.0)
     c.add_argument(
         "--sequential", action="store_true",
