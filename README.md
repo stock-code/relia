@@ -52,6 +52,12 @@ PASS: candidate vs current, 5 cells, family-wise 95%
   ...
 ```
 
+Or install it from PyPI (the package is `relia-robotics`; the command and the import are `relia`):
+
+```bash
+pip install relia-robotics && relia demo --out relia-demo
+```
+
 Then on your own policies (`uv sync --extra sim` installs torch, lerobot 0.7.0 and the PushT and
 ALOHA simulators, Python 3.12).
 
