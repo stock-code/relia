@@ -73,6 +73,7 @@ relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=l
 relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report
 relia import logs/run.json --name pi05_arm --out runs/pi05_arm   # an inspect-robots EvalLog (real or sim)
+inspect-robots analyze relia logs/a.json logs/b.json --out cards   # the same verdicts inside inspect-robots: intervals, paired verdict, rank, card
 relia import episodes.csv --name mine --out runs/mine   # any per-episode CSV: success, optional seed, task, axis, severity, label
 relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --env libero \
   --out runs/race_ab --chunk 10 --max 200   # lerobot-eval on the same seeds until the test decides
@@ -185,6 +186,7 @@ How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting a vulnerability
 | `preflight.py` | checks a lerobot-eval command and checkpoint config for known setup traps |
 | `race_eval.py` | runs two lerobot-eval commands chunk by chunk until the paired test decides |
 | `importer.py` | turns lerobot-eval output or inspect-robots logs into rows |
+| `inspect_plugin.py` | the `relia` analyzer for `inspect-robots analyze`, on logs re-scored from their annotations |
 | `real.py` | real-robot pairs: a fresh placement per pair, balanced order, a person marks success |
 | `pick.py` | several checkpoints on shared seeds; drops each as soon as another clearly beats it |
 | `drift.py` | after deployment: an anytime-valid alarm when the success rate drops below its baseline |
