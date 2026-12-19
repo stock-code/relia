@@ -1,0 +1,260 @@
+"""Check a lerobot-eval command for the setup traps that fake its number, before it runs.
+
+Every check comes from a public lerobot issue where a misconfigured eval produced a wrong number
+with nothing in the log. It reads the command line and the checkpoint's `config.json` only: no
+torch, no simulator, nothing is run. Env facts are lerobot 0.7.1's defaults.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+from relia.check import LANGUAGE_POLICIES
+
+ISSUES = "https://github.com/huggingface/lerobot/issues/"
+SLOT_POLICIES = {"pi0", "pi05", "smolvla"}  # pack present cameras first, blanks after (#5118)
+
+
+@dataclass(frozen=True)
+class EnvFacts:
+    size: tuple[int, int]  # (height, width) the env renders by default
+    cameras: tuple[str, ...]  # policy-side image keys the env produces
+    instruction: bool  # whether the env sends a real language instruction
+
+
+# lerobot 0.7.1 (main @ 7910c20): envs/configs.py and the gym packages.
+ENV_FACTS = {
+    "libero": EnvFacts((360, 360), ("observation.images.image", "observation.images.image2"), True),
+    "aloha": EnvFacts((480, 640), ("observation.images.top",), False),
+    "pusht": EnvFacts((96, 96), ("observation.image",), False),
+}
+
+
+@dataclass(frozen=True)
+class Warning_:
+    issue: str  # lerobot issue number ("#5185"), or a short tag for generic checks
+    text: str
+
+    def line(self) -> str:
+        if self.issue.startswith("#"):
+            return f"- lerobot {self.issue}: {self.text} ({ISSUES}{self.issue[1:]})"
+        return f"- {self.text}"
+
+
+def parse(cmd: list[str]) -> dict[str, str]:
+    """Flags of a lerobot-eval command line, as `--key=value` or `--key value` (draccus reads
+    both). A flag followed by another flag, or last, has the value ""."""
+    out = {}
+    i = 0
+    while i < len(cmd):
+        a = cmd[i]
+        i += 1
+        if not a.startswith("--"):
+            continue
+        if "=" in a:
+            k, v = a[2:].split("=", 1)
+        elif i < len(cmd) and not cmd[i].startswith("--"):
+            k, v = a[2:], cmd[i]
+            i += 1
+        else:
+            k, v = a[2:], ""
+        out[k] = v
+    return out
+
+
+def _int_flag(args: dict[str, str], key: str, default: int) -> int:
+    """A whole-number flag above zero, or `default` when it isn't given."""
+    if key not in args:
+        return default
+    try:
+        n = int(args[key])
+    except ValueError:
+        raise ValueError(f"--{key} must be a whole number, got {args[key]!r}") from None
+    if n <= 0:
+        raise ValueError(f"--{key} must be above zero, got {n}")
+    return n
+
+
+HUB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def load_config(path: str) -> dict:
+    """A checkpoint's config.json, from a local folder or the Hugging Face Hub."""
+    p = Path(path)
+    if (p / "config.json").exists():
+        return json.loads((p / "config.json").read_text())
+    path = path.removesuffix("/")  # tab completion adds one
+    if not HUB_ID.fullmatch(path) or ".." in path:
+        raise ValueError(
+            f"not a local folder with config.json or a Hugging Face Hub ID (owner/name): {path!r}"
+        )
+    url = f"https://huggingface.co/{path}/resolve/main/config.json"
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return json.loads(r.read())
+
+
+def _rename_map(text: str) -> dict[str, str]:
+    """`--rename_map` as JSON, or as `{a: b, c: d}` once a shell has stripped its quotes."""
+    if not text:
+        return {}
+    try:
+        return dict(json.loads(text))
+    except TypeError:  # valid JSON, but not a mapping
+        return {}
+    except ValueError:
+        pairs = (p.split(":", 1) for p in text.strip("{} ").split(",") if ":" in p)
+        return {k.strip(" '\""): v.strip(" '\"") for k, v in pairs}
+
+
+def _interval_half_width(n: int, p: float = 0.8) -> float:
+    return 1.96 * math.sqrt(p * (1 - p) / n) * 100
+
+
+def preflight(cmd: list[str], config: dict) -> list[Warning_]:
+    """Warnings for one lerobot-eval command and its checkpoint config."""
+    args = parse(cmd)
+    env = args.get("env.type", "")
+    facts = ENV_FACTS.get(env)
+    ptype = config.get("type", "")
+    images = {
+        k: v.get("shape")
+        for k, v in (config.get("input_features") or {}).items()
+        # X-VLA pads to a fixed camera count with empty_camera_* slots it fills itself.
+        if "image" in k and "empty_camera" not in k and len(v.get("shape") or []) == 3
+    }
+    out: list[Warning_] = []
+
+    if (
+        facts
+        and ptype in LANGUAGE_POLICIES
+        and not facts.instruction
+        and "env.instruction" not in args
+    ):
+        out.append(
+            Warning_(
+                "#5373",
+                f"{ptype} reads a language instruction, but lerobot's {env} env sends its gym id "
+                "instead; SmolVLA scored 0 of 50 on ALOHA that way. Pass the training "
+                "instruction with --env.instruction.",
+            )
+        )
+    if facts and images and ptype == "smolvla":  # measured on SmolVLA only
+        h = _int_flag(args, "env.observation_height", facts.size[0])
+        w = _int_flag(args, "env.observation_width", facts.size[1])
+        trained = {tuple(s[1:]) for s in images.values()}
+        if (h, w) not in trained:
+            th, tw = sorted(trained)[0]
+            out.append(
+                Warning_(
+                    "#5185",
+                    f"the checkpoint was trained on {th}x{tw} images, the {env} env renders "
+                    f"{h}x{w}: one SmolVLA LIBERO checkpoint scored 0/20 vs 6/20 on that mismatch "
+                    "(lerobot/smolvla_libero moved 2 points or less over 400 paired episodes). "
+                    f"Pass --env.observation_height={th} --env.observation_width={tw}.",
+                )
+            )
+    if facts and images:
+        renamed = _rename_map(args.get("rename_map", ""))
+        produced = {renamed.get(k, k) for k in facts.cameras}
+        missing = sorted(set(images) - produced)
+        cams = [  # every image slot, in the checkpoint's order, padding included
+            k for k, v in (config.get("input_features") or {}).items()
+            if "image" in k and len(v.get("shape") or []) == 3
+        ]  # fmt: skip
+        later = [k for i, k in enumerate(cams) if k in produced and any(
+            m not in produced for m in cams[:i])]  # fmt: skip
+        if ptype in SLOT_POLICIES and later:
+            gap = next(m for m in cams if m not in produced)
+            out.append(
+                Warning_(
+                    "#5118",
+                    f"{gap} is missing and comes before {later[0]} in the checkpoint's camera "
+                    f"order: {ptype} packs the cameras it gets into the first slots, so "
+                    f"{later[0]} is read in {gap}'s slot, with no error. Map every camera, or "
+                    "leave out only the last one.",
+                )
+            )
+        if missing:
+            out.append(
+                Warning_(
+                    "#4578",
+                    f"the checkpoint expects {', '.join(missing)}, which the {env} env doesn't "
+                    f"produce (it gives {', '.join(facts.cameras)}); pass --rename_map mapping "
+                    "them. A saved rename map is replaced by the empty CLI default in 0.6.",
+                )
+            )
+    steps = _int_flag(args, "policy.n_action_steps", int(config.get("n_action_steps") or 0))
+    chunk = config.get("chunk_size")
+    if ptype == "smolvla" and env == "libero" and chunk and steps == chunk:
+        out.append(
+            Warning_(
+                "#4614",
+                f"n_action_steps is {steps}, the whole chunk: on libero_object that cost SmolVLA "
+                "19 points (71% vs 90% at 10 steps, 800 paired episodes on 200 starting "
+                "states, 95% interval +14 to +25), and libero_spatial 15. "
+                "Pass --policy.n_action_steps=10.",
+            )
+        )
+    if ptype == "xvla" and env == "libero" and args.get("env.control_mode") != "absolute":
+        out.append(
+            Warning_(
+                "control",
+                "lerobot's X-VLA docs evaluate LIBERO with absolute control, but the env defaults "
+                "to relative: it scored 0/100 that way on libero_spatial and on libero_object, vs "
+                "92/100 and 100/100 on the same starting states with absolute control. "
+                "Pass --env.control_mode=absolute.",
+            )
+        )
+    if ptype.startswith("molmoact"):
+        device = args.get("policy.device") or args.get("model.device") or config.get("device")
+        dtype = str(args.get("policy.dtype") or config.get("dtype") or "bfloat16")
+        if device == "mps" and "float32" not in dtype:
+            out.append(
+                Warning_(
+                    "#5375",
+                    f"{ptype} in {dtype} on Apple Silicon (mps) runs without an error but its "
+                    "actions came out up to 26.5 degrees off CPU float32 for the same input; "
+                    "float32 on mps matched CPU exactly. Pass --policy.dtype=float32.",
+                )
+            )
+    server = Path(cmd[0]).name == "lerobot-policy-server" if cmd else False
+    empty = sorted(k for k in (config.get("input_features") or {}) if "empty_camera" in k)
+    if server and ptype in {"pi0", "pi05"} and empty:
+        names = ", ".join(k.split(".")[-1] for k in empty)
+        out.append(
+            Warning_(
+                "#5525",
+                f"lerobot-policy-server makes clients send {names} and then reads it as a real "
+                "camera (mask on), where lerobot-eval masks it out; and its sampling can't be "
+                "seeded, so the same observations give different chunks run to run. Compare "
+                "served and in-process numbers on paired episodes, not one run each.",
+            )
+        )
+    n = _int_flag(args, "eval.n_episodes", 50)
+    if env == "libero" and n > 50:
+        out.append(
+            Warning_(
+                "starts",
+                f"{n} episodes per task, but a LIBERO task has 50 starting states and --seed "
+                "doesn't pick them (episode i gets state i mod 50), so episodes past the 50th "
+                "replay them, as does a second run with another --seed. Outcomes repeat on a "
+                "starting state, so an interval that counts episodes is too narrow; relia "
+                "import records each episode's starting state and counts those.",
+            )
+        )
+    if n < 50:
+        out.append(
+            Warning_(
+                "episodes",
+                f"{n} episodes per task give a 95% interval about ±{_interval_half_width(n):.0f} "
+                "points wide at 80% success; to compare two checkpoints, relia race-eval runs "
+                "only as many as the answer needs.",
+            )
+        )
+    return out

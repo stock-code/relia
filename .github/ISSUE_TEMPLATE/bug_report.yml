@@ -1,0 +1,46 @@
+name: Bug report
+description: relia gave a wrong number, a wrong exit code, a crash, or confusing output
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks. A command we can run ourselves is the fastest way to a fix.
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      description: The full `relia ...` command, as typed.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The output and the exit code (`echo $?`).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Smallest input that shows it
+      description: A few rows of episodes.jsonl or eval_info.json, or how to make them. No private data.
+  - type: input
+    id: version
+    attributes:
+      label: relia version or commit
+      description: "`relia --version` or `git rev-parse --short HEAD`"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Python and OS
+      placeholder: Python 3.12, macOS 15 / Ubuntu 24.04

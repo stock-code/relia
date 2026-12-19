@@ -1,0 +1,40 @@
+name: sim
+# The simulator tests (SO-101 sim, scripted teacher, dataset recording, lerobot driver) need the
+# heavy `sim` extra and take 10-15 minutes, so on GitHub they run weekly on main and by hand,
+# not per PR: per-PR sim runs were most of the repo's Actions minutes. PRs that touch the
+# package run the same job locally, for free: `scripts/local-ci.sh --sim` (see CLAUDE.md).
+on:
+  schedule:
+    - cron: "0 9 * * 0"  # Sunday 09:00 UTC
+  workflow_dispatch:
+# The token can read the repo and nothing else; no job writes to GitHub.
+permissions:
+  contents: read
+concurrency:
+  group: sim
+  cancel-in-progress: true
+jobs:
+  sim-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MUJOCO_GL: osmesa  # software rendering; runners have no GPU
+      UV_NO_SYNC: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -yq libosmesa6 ffmpeg
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --python 3.12 --extra sim
+      # triton (GPU kernels) segfaults when torch imports it after MuJoCo's OSMesa renderer has
+      # loaded; runners have no GPU and torch works without it. UV_NO_SYNC keeps it uninstalled.
+      - run: uv pip uninstall triton
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/relia
+            ~/.cache/huggingface
+          key: sim-assets-v1
+      - run: scripts/gate.sh --sim

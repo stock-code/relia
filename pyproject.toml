@@ -1,0 +1,55 @@
+[project]
+name = "relia"
+version = "0.1.0"
+description = "Honest reliability reports for robot policies: success rates with confidence intervals, trials needed, and a failure taxonomy."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "Shubham Gajera" }]
+keywords = ["robotics", "lerobot", "evaluation", "policy", "statistics", "simulation", "so101"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=1.26"]
+
+[project.urls]
+Homepage = "https://reliarobotics.com"
+Repository = "https://github.com/stock-code/relia"
+Issues = "https://github.com/stock-code/relia/issues"
+Documentation = "https://github.com/stock-code/relia#readme"
+
+[project.scripts]
+relia = "relia.cli:main"
+
+[project.optional-dependencies]
+# Heavy: torch + MuJoCo sims. CI installs it only for the sim job (.github/workflows/sim.yml); the core (stats, taxonomy, report) runs without it.
+sim = ["lerobot[evaluation,pusht,aloha,diffusion,smolvla,feetech,hardware,viz]==0.7.0"]  # the SO-101: motors, teleop, recording
+# LIBERO installs on Linux only (lerobot packaging); see docs/adr/001.
+libero = ["lerobot[evaluation,libero,smolvla,feetech,hardware,viz]==0.7.0"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "gymnasium>=1.0"]  # gymnasium: wrapper tests run in CI too
+
+[build-system]
+requires = ["hatchling>=1.27"]  # PEP 639 license fields
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = ["RUF001", "RUF002"]  # en dashes in ranges ("64–76") are deliberate typography
+
+[tool.ruff.lint.per-file-ignores]
+"src/relia/report.py" = ["E501"]  # HTML templates read better unwrapped
+"src/relia/review.py" = ["E501"]  # same: the review page template

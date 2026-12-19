@@ -1,0 +1,46 @@
+name: publish
+# A published GitHub release (tag v0.1.0 and so on) builds the sdist and wheel and uploads them to
+# PyPI with trusted publishing: PyPI checks this workflow's OIDC token, so no PyPI credential of any
+# kind is stored anywhere. Set up once on PyPI: a publisher for this repo, workflow publish.yml,
+# environment pypi.
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv python install 3.12
+      # The tag must name the version being shipped: v0.1.0 for version = "0.1.0".
+      - run: |
+          want="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "tag $GITHUB_REF_NAME does not match pyproject.toml ($want)" >&2
+            exit 1
+          fi
+      - run: uv sync --python 3.12 && scripts/gate.sh
+      - run: uv build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/relia/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@v1.14.3

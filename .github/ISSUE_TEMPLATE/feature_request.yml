@@ -1,0 +1,23 @@
+name: Feature request
+description: A workflow relia should support, a new check, or a benchmark or robot adapter
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem or workflow
+      description: What are you trying to decide, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What relia would do
+      description: The command, flag or adapter, and what it would print or store.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Sample data or format
+      description: A few rows of the input it would read, or a link to the format's spec.

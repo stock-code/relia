@@ -1,0 +1,10 @@
+# Monthly, one grouped PR for the GitHub Actions the workflows pin.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

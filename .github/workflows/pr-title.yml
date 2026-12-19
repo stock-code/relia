@@ -1,0 +1,25 @@
+name: pr-title
+# Its own workflow so that editing a PR's title runs the check again: re-running a failed job
+# replays the old event, title included, so a fixed title could never turn the check green.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+# The token can read the repo and nothing else; the job only reads the event.
+permissions:
+  contents: read
+# No concurrency group: GitHub cancels a run that waits behind another, a cancelled run stays
+# on the PR next to the new one, and scripts/ci-green.sh reads it as not green. The job takes seconds.
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: PR title follows Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|docs|style|refactor|perf|test|chore|ci|build|revert)(\([a-z0-9-]+\))?: [a-z0-9].*[^.]$'
+          if [[ ! "$TITLE" =~ $re ]] || [ ${#TITLE} -gt 72 ]; then
+            echo "PR title must look like 'feat: add walk alignment' (<= 72 chars, no period): $TITLE"
+            exit 1
+          fi

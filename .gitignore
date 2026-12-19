@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+# Rollout outputs (rows, traces, clips) live outside git
+runs/
+outputs/
+*.mp4
+CLAUDE.local.md

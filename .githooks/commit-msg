@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Conventional Commits for the first line: "<type>: <summary>", lowercase, <= 72 chars, no period.
+# Enable once per clone: git config core.hooksPath .githooks
+first=$(head -n1 "$1")
+case "$first" in Merge\ *|Revert\ *|fixup!*|squash!*) exit 0 ;; esac
+re='^(feat|fix|docs|style|refactor|perf|test|chore|ci|build|revert)(\([a-z0-9-]+\))?: [a-z0-9].*[^.]$'
+if ! [[ "$first" =~ $re ]] || [ ${#first} -gt 72 ]; then
+  echo "commit-msg: first line must look like 'feat: add walk alignment' (types: feat fix docs" >&2
+  echo "  style refactor perf test chore ci build revert; lowercase; <= 72 chars; no period)" >&2
+  echo "  got: $first" >&2
+  exit 1
+fi

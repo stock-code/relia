@@ -1,0 +1,68 @@
+name: ci
+# Pull requests, and main after a merge: a branch push used to run it a second time per PR.
+on:
+  pull_request:
+  push:
+    branches: [main]
+# A newer push to the same PR cancels the run it makes stale: faster feedback, fewer billed minutes.
+# On main nothing is cancelled, but GitHub keeps one pending run per group, so after quick merges
+# the latest run checks the combined code.
+# The token can read the repo and nothing else; no job writes to GitHub.
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv python install 3.12
+      - run: uv sync --python 3.12
+      - run: scripts/gate.sh
+  action-selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet . && python scripts/example_rows.py rows
+      - id: same
+        uses: ./
+        with:
+          main: rows/main
+          candidate: rows/same
+      - id: worse
+        uses: ./
+        continue-on-error: true
+        with:
+          main: rows/main
+          candidate: rows/worse
+      - id: cells
+        uses: ./
+        with:
+          main: |
+            rows/main
+            rows/cells/*/main
+          candidate: |
+            rows/same
+            rows/cells/*/same
+      - id: typo
+        uses: ./
+        continue-on-error: true
+        with:
+          main: rows/main
+          candidate: rows/no_such_run
+      - name: the gate passes an equal candidate and fails a clearly worse one
+        run: |
+          test "${{ steps.same.outputs.verdict }}" = pass
+          test "${{ steps.worse.outputs.verdict }}" = regressed
+          test "${{ steps.worse.outcome }}" = failure
+          test "${{ steps.cells.outputs.verdict }}" = pass
+          test "${{ steps.typo.outputs.verdict }}" = error
+          test "${{ steps.typo.outcome }}" = failure

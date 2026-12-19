@@ -1,0 +1,70 @@
+---
+name: relia
+description: Evaluate, compare and gate LeRobot / SO-101 robot policies and audit their datasets with relia. Use before training on a dataset, before an eval or a real-arm session, when comparing two checkpoints, or when gating a checkpoint in CI. Reports every rate as k/n with a 95% interval.
+---
+
+# relia for coding agents
+
+relia measures robot policies the way a careful reviewer would: every success rate is k/n with
+a 95% interval, two policies are compared on the same seeds (paired), and a race stops as soon
+as the difference is clear. Run it with `uv run relia <command>` from a checkout.
+
+## Which command, when
+
+| Moment | Command | Exit codes |
+|---|---|---|
+| Before training on a dataset | `relia check-demos <dataset>` (`--json` for data) | 0 clean, 1 contradictory demos or most demos end mid-motion, 2 bad input |
+| Comparing two datasets of one task | `relia check-demos <a> --compare <b> --json` | as above |
+| Before an eval with lerobot-eval | `relia check-eval "<lerobot-eval command>" --strict --json` | 0 nothing found, 1 a known trap (only with `--strict`), 2 bad input |
+| Before a real-arm session | `relia check-robot`, `relia check-calibration`, `relia check-view <dataset> --capture 0` | 0 pass, 1 a warning (check-view: 2 bad input or no sim extra) |
+| Rows from elsewhere (lerobot-eval, inspect-robots, a CSV) | `relia import <path> --name <run> --out <dir>` | 0, 2 bad input |
+| Is B better than A (rows exist) | `relia compare <a rows> <b rows> --json` | 0 verdict printed, 2 no shared cell or bad input |
+| Several checkpoints, same seeds | `relia pick`, `relia rank --json` | 0, 2 bad input |
+| Two policies, run until clear | `relia race` (sim), `relia race-real` (an arm, with a person) | 0, 2 bad input |
+| CI: block a regression | `relia gate <main rows> <candidate rows> --json` | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
+| Do stored rows still reproduce | `relia verify <rows> --batches 10` | 0 reproduced, 1 some differ, 2 bad input |
+| After deployment | `relia drift <rows> --baseline <run> --json` | 0 no alarm, 1 alarm, 2 bad input |
+| A page to share | `relia report <rows...>`, or `--markdown` for a card | 0, 2 bad input |
+
+For `compare`, `gate` and `drift`, exit 1 only ever means a measured result (gate: a clear
+regression; drift: an alarm),
+and bad input or a crash is exit 2, so a broken pipeline never reads as a regression. For
+`check-demos`, a bad path, a missing camera or too few demos is exit 2 too, never 1. Other
+commands can also exit 1 on bad input: those print a line starting `relia:` on stderr, so check
+for it before treating exit 1 as a finding. A crash (an unexpected error) in any command is exit 2,
+with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and the traceback.
+
+## JSON output
+
+- `relia compare A B --json`: `run_a`, `run_b`, `axis`, `severity`, `paired`, `n_a`, `n_b`,
+  `k_a`, `k_b`, `rate_a`, `rate_b`, `ci_a`, `ci_b` (95% Wilson), `diff` (B − A), `diff_ci`,
+  `verdict` (`B better`, `A better`, `can't tell yet`, `no meaningful difference`),
+  `p_value`, `episodes_needed` (per policy, when undecided), `sentence`, `pairing`,
+  `notices`, `setup_differs`, `sim_to_real` (a paired sim run against an arm run: per-placement
+  counts, else null). Not with `--by-task` or `--sequential`.
+- `relia gate MAIN CANDIDATE --json`: `verdict` (`pass`, `fail`, `error`), `exit_code`,
+  `cells` (one per shared axis and severity: `cell`, `n_main`, `n_candidate`, `k_main`,
+  `k_candidate`, `rate_main`, `rate_candidate`, `diff_ci`, `verdict` = `regression`, `better`,
+  `unsettled` or `ok`, `episodes_needed`), `lines`, `notices`, `setup_differs`.
+- `relia drift ROWS --baseline RUN --json` (or `--baseline-rate 0.85`): `verdict` (`alarm`,
+  `ok`, `error`), `exit_code`, `alarm_at` (episodes seen when it fired, else null), `e_value`,
+  `threshold` (1/alpha), `baseline`, `n`, `successes`, `rate`, `ci` (95% Wilson), `sentence`,
+  `notices`.
+- `relia check-eval "<command>" --json`: `verdict` (`ok`, `warnings`, `error`), `exit_code`,
+  `policy`, `warnings` (`issue`, `text`, `line`).
+- `relia rank A B ... --json`: `rows` (`rank`, `policy`, `n`, `mean`, `ci`, `rank_range`,
+  `separated`, `gap_ci`), `clearly_ahead`, `total_pairs`, `paired`, `same_groups`, `skipped`,
+  `notices`.
+- `relia check-demos DATASET --json`: the dataset check, episode indices included.
+- Errors with `--json` print `{"verdict": "error", "exit_code": 2, "error": "..."}` on stdout.
+
+## Rules for what you report
+
+- Quote every rate as k/n with its 95% interval, never a bare percentage.
+- Say whether a comparison was paired (same seeds) and how many pairs.
+- Say sim or real arm for every number.
+- `notices` is not empty when rows are made up (`relia demo`, a fake robot): say so first.
+- A gap between two checkpoints is about those weights. Training-seed variation is not checked
+  unless each side has two or more training seeds; don't call it a data or recipe effect.
+- `can't tell yet` is an answer: report `episodes_needed` instead of picking a winner.
+- Say what was not checked (stress axes not run, a real arm, other seeds).

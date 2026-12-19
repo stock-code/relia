@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Findings so far
+    url: https://github.com/stock-code/relia/blob/main/docs/findings.md
+    about: What relia has measured, each rate with its sample size and 95% interval.
+  - name: reliarobotics.com
+    url: https://reliarobotics.com
+    about: Check an eval file in the browser, and the trials calculator.
