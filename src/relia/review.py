@@ -132,9 +132,17 @@ def render(run_dir: Path, eps: list[store.Episode], reviews: list[dict], per_lab
         + "</p>"
     )
     if not q:
+        fails = [e for e in eps if not e.success]
+        msg = "<p>Nothing left to review in this sample.</p>"
+        if fails and not any(e.clip for e in fails):  # e.g. `relia demo` rows: no video to watch
+            msg = (
+                f"<p>This run has {len(fails)} failures but no clips, so there is nothing to "
+                "watch. Review needs a video of each failure: <code>relia run</code> and "
+                "<code>relia pick</code> save them with <code>--clips failures</code>.</p>"
+            )
         return page(
             f"Review {name}",
-            head + "<p>Nothing left to review in this sample.</p>",
+            head + msg,
             width=1080,
             css=CSS,
         )
@@ -166,8 +174,14 @@ def render(run_dir: Path, eps: list[store.Episode], reviews: list[dict], per_lab
 
 
 # --------------------------------------------------------------------------- server
+def run_dir_of(path) -> Path:
+    """The run folder, given either it or its episodes.jsonl."""
+    path = Path(path)
+    return path.parent if path.is_file() else path
+
+
 def make_server(run_dir: Path, port: int = 8800, per_label: int = 5) -> ThreadingHTTPServer:
-    run_dir = Path(run_dir)
+    run_dir = run_dir_of(run_dir)
     eps = store.read(run_dir / "episodes.jsonl")  # rows don't change while reviewing
     index = {_key(e): e for e in eps}
     reviews = read_reviews(run_dir)

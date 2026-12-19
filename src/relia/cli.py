@@ -1731,10 +1731,12 @@ def cmd_check(args) -> int:
 
 
 def cmd_review(args) -> int:
-    from relia.review import make_server
+    from relia import review
 
-    srv = make_server(Path(args.run), port=args.port, per_label=args.per_label)
-    print(f"Review {args.run} at http://127.0.0.1:{srv.server_address[1]}  (Ctrl-C to stop)")
+    run_dir = review.run_dir_of(args.run)
+    srv = review.make_server(run_dir, port=args.port, per_label=args.per_label)
+    print(f"Review {run_dir} at http://127.0.0.1:{srv.server_address[1]}  (Ctrl-C to stop)",
+          flush=True)  # fmt: skip
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -2027,7 +2029,9 @@ def main(argv: list[str] | None = None) -> int:
     ve.set_defaults(fn=cmd_verify)
 
     rv = sub.add_parser("review", help="local page to confirm or relabel failure labels")
-    rv.add_argument("run", help="run folder (with episodes.jsonl and clips/)")
+    rv.add_argument(
+        "run", help="run folder (with episodes.jsonl and clips/), or its episodes.jsonl"
+    )
     rv.add_argument("--port", type=int, default=8800)
     rv.add_argument("--per-label", type=int, default=5, help="failures sampled per label")
     rv.set_defaults(fn=cmd_review)
