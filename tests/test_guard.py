@@ -142,3 +142,100 @@ def test_image_and_calibration_checks_import_neither_torch_nor_lerobot(tmp_path)
     )
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_calibration_ref_blocks_a_recalibrated_arm(tmp_path, capsys):
+    from test_calibration import _shift
+
+    rec = tmp_path / "recorded.json"
+    rec.write_text(json.dumps(_cal()))
+    cur = tmp_path / "current.json"
+    cur.write_text(json.dumps(_shift(_cal(), "shoulder_pan", {"range_min": 20, "range_max": 20})))
+    mark, child = _child(tmp_path)
+    args = ["guard", "--calibration", str(cur), "--calibration-ref", str(rec)]
+    assert main([*args, *child]) == 1 and not mark.exists()
+    assert "shoulder_pan" in capsys.readouterr().out
+    assert main(["guard", "--calibration", str(rec), "--calibration-ref", str(rec), *child]) == 0
+    assert mark.exists()
+    assert main(["guard", "--calibration-ref", str(rec), "--", "true"]) == 2
+
+
+def test_a_camera_that_fails_exits_2_with_json(tmp_path, monkeypatch, capsys):
+    cv2 = pytest.importorskip("cv2")
+
+    class NoCamera:
+        def __init__(self, source):
+            pass
+
+        def isOpened(self):
+            return False
+
+        def read(self):
+            return False, None
+
+        def set(self, *a):
+            return False
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(cv2, "VideoCapture", NoCamera)
+    ref, _ = _frames(tmp_path)
+    assert main(["guard", "--ref-image", ref, "--capture", "0", "--json"]) == 2
+    got = json.loads(capsys.readouterr().out)
+    assert got["exit_code"] == 2 and "could not open camera 0" in got["error"]
+
+
+def test_a_live_frame_of_another_size_is_resized_not_refused(tmp_path, capsys):
+    ref = scene()
+    r, f, g = tmp_path / "ref.npy", tmp_path / "big.npy", tmp_path / "wide.npy"
+    np.save(r, ref)
+    np.save(f, ref.repeat(2, axis=0).repeat(2, axis=1))  # same view, twice the size
+    np.save(g, ref.repeat(2, axis=1))  # same view, stretched sideways
+    assert main(["guard", "--ref-image", str(r), "--live-image", str(f)]) == 0
+    assert "resized" in capsys.readouterr().out
+    main(["guard", "--ref-image", str(r), "--live-image", str(g)])
+    assert "another shape" in capsys.readouterr().out
+
+
+def test_an_rgba_reference_is_read(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    ref = scene()
+    rgba = np.dstack([ref, np.full(ref.shape[:2], 255, np.uint8)])
+    Image.fromarray(rgba, "RGBA").save(tmp_path / "ref.png")
+    np.save(tmp_path / "ref4.npy", rgba)
+    np.save(tmp_path / "live.npy", ref)
+    for r in ("ref.png", "ref4.npy"):
+        assert main(["guard", "--ref-image", str(tmp_path / r),
+                     "--live-image", str(tmp_path / "live.npy")]) == 0  # fmt: skip
+
+
+def test_flags_after_the_double_dash_go_to_the_command_untouched(tmp_path):
+    ok, _ = _cals(tmp_path)
+    out = tmp_path / "argv.json"
+    py = f"import json, sys; json.dump(sys.argv[1:], open({str(out)!r}, 'w'))"
+    flags = ["--policy.path=foo", "--policy", "bar", "--camera=0", "--force", "--tolerance", "9",
+             "--json", "--", "x"]  # fmt: skip
+    assert main(["guard", "--calibration", ok, "--", sys.executable, "-c", py, *flags]) == 0
+    assert json.loads(out.read_text()) == flags
+
+
+def test_the_camera_waits_for_exposure_to_settle():
+    from relia.cli import _settled_frame
+
+    t = [0.0]
+    levels = iter([10, 30, 60, 90, 110, 120, 125, 128] + [130] * 100)
+
+    def read():
+        t[0] += 0.05
+        return True, np.full((4, 4, 3), next(levels), np.uint8)
+
+    frame = _settled_frame(read, 1.5, clock=lambda: t[0])
+    assert frame.mean() == 130  # not the dark first frames
+    assert t[0] < 1.0  # and stops once it is steady, before the time limit
+
+    def dead():
+        t[0] += 0.05
+        return False, None
+
+    assert _settled_frame(dead, 1.5, clock=lambda: t[0]) is None

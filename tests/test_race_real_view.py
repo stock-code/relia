@@ -149,6 +149,9 @@ def test_grab_frame_sets_the_size_before_reading(monkeypatch):
         def __init__(self, source):
             calls.append(("open", source))
 
+        def isOpened(self):
+            return True
+
         def set(self, prop, value):
             calls.append(("set", prop, value))
             return True
