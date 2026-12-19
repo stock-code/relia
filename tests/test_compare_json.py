@@ -7,9 +7,9 @@ from dataclasses import replace
 import pytest
 from test_report import ep, make_run
 
-from relia import store
 from relia.cli import main
-from relia.report import per_task_verdicts
+from relia.core import store
+from relia.core.report import per_task_verdicts
 
 
 def _suite(tmp_path, name, p_by_task, seed, n=60, starts=None):

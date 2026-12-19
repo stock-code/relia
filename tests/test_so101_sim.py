@@ -16,7 +16,7 @@ def blank_cameras(monkeypatch):
     software renderer)."""
     import numpy as np
 
-    from relia.so101_sim import SO101Sim
+    from relia.sim.so101_sim import SO101Sim
 
     monkeypatch.setattr(
         SO101Sim, "_render", lambda self, camera: np.zeros((*self.size, 3), np.uint8)
@@ -25,7 +25,7 @@ def blank_cameras(monkeypatch):
 
 @pytest.fixture(scope="module")
 def sim():
-    from relia.so101_sim import SO101Sim
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(120, 160))
     yield s
@@ -33,8 +33,8 @@ def sim():
 
 
 def test_so101_sim_speaks_the_real_followers_names_and_units(sim):
-    from relia.robot_check import SO101_JOINTS
-    from relia.so101_sim import JOINTS
+    from relia.checks.robot_check import SO101_JOINTS
+    from relia.sim.so101_sim import JOINTS
 
     assert JOINTS == SO101_JOINTS
     assert list(sim.action_features) == JOINTS
@@ -59,7 +59,7 @@ def test_so101_sim_puts_the_box_where_the_sheet_says(sim):
 
 
 def test_so101_sim_succeeds_only_when_the_box_is_lifted(sim):
-    from relia.so101_sim import JOINTS
+    from relia.sim.so101_sim import JOINTS
 
     sim.start_episode()
     hold = {j: 0.0 for j in JOINTS}
@@ -72,7 +72,7 @@ def test_so101_sim_succeeds_only_when_the_box_is_lifted(sim):
 
 
 def test_so101_sim_times_out_as_a_failure():
-    from relia.so101_sim import JOINTS, SO101Sim
+    from relia.sim.so101_sim import JOINTS, SO101Sim
 
     s = SO101Sim(fps=10, max_s=1.0, size=(60, 80))
     s.start_episode()
@@ -82,9 +82,9 @@ def test_so101_sim_times_out_as_a_failure():
 
 
 def test_so101_scripted_pick_lifts_the_box_from_most_placements():
-    from relia.real import Workspace, schedule
-    from relia.so101_demo import run_scripted
-    from relia.so101_sim import SO101Sim
+    from relia.races.real import Workspace, schedule
+    from relia.sim.so101_demo import run_scripted
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(60, 80), max_s=10)
     ok = [run_scripted(s, p.placement) for p in schedule(1, 40, Workspace())]
@@ -95,8 +95,8 @@ def test_so101_scripted_pick_reaches_boxes_near_the_base():
     """Near the base the old teacher folded the wrist camera into the shoulder or swung the
     jaws into the box on a joint-space descent, and closed 4-7 cm above it: 15 of 100 placements
     on seed 1000 failed, and policies trained on its demos stayed below that ceiling."""
-    from relia.so101_demo import run_scripted
-    from relia.so101_sim import SO101Sim
+    from relia.sim.so101_demo import run_scripted
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(60, 80), max_s=10)
     near = [(60, 10, 15), (40, 0, 0), (60, 50, 75), (100, 40, 0), (120, 20, 90), (0, 140, 75)]
@@ -107,9 +107,9 @@ def test_so101_scripted_pick_reaches_boxes_near_the_base():
 def test_so101_scripted_pick_grips_with_little_wrist_roll():
     """Nearly the same box pose must map to nearly the same grasp: wrist angles ~300 degrees apart
     for the same grip made a trained ACT average them and close above the box."""
-    from relia.real import Workspace, schedule
-    from relia.so101_demo import scripted_pick
-    from relia.so101_sim import SO101Sim
+    from relia.races.real import Workspace, schedule
+    from relia.sim.so101_demo import scripted_pick
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(60, 80), max_s=10)
     rolls = []
@@ -126,7 +126,7 @@ def test_so101_scripted_pick_grips_with_little_wrist_roll():
 def test_so101_demos_are_a_lerobot_dataset_with_the_followers_features(tmp_path):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from relia.so101_demo import record_dataset
+    from relia.sim.so101_demo import record_dataset
 
     kept, tried, other = record_dataset(tmp_path / "ds", 3, seed=1, size=(60, 80))
     assert kept == 3 and tried >= 3 and other == 0
@@ -141,10 +141,10 @@ def test_so101_demos_are_a_lerobot_dataset_with_the_followers_features(tmp_path)
 
 
 def test_replay_scripted_sends_the_simulators_plan_to_the_arm_after_a_slow_ramp(tmp_path):
-    from relia.real import AutoOperator, TerminalOperator, Workspace, schedule
-    from relia.scripted import HOLD, Replay, plan, replay
-    from relia.so101_demo import plan_steps
-    from relia.so101_sim import JOINTS, SO101Sim
+    from relia.races.real import AutoOperator, TerminalOperator, Workspace, schedule
+    from relia.sim.scripted import HOLD, Replay, plan, replay
+    from relia.sim.so101_demo import plan_steps
+    from relia.sim.so101_sim import JOINTS, SO101Sim
 
     class Arm:  # a follower that remembers what it was sent
         def __init__(self):
@@ -184,9 +184,9 @@ def test_replay_scripted_sends_the_simulators_plan_to_the_arm_after_a_slow_ramp(
 def test_demos_record_the_whole_lift_not_just_up_to_the_success_line(blank_cameras):
     """Demos cut off when the box crossed 5 cm taught ACT to lift to about 5 cm and stop: 8 of
     its 22 failures held the box at 37-49 mm until time ran out."""
-    from relia.real import Workspace, schedule
-    from relia.so101_demo import HOLD, plan_steps, run_scripted
-    from relia.so101_sim import SO101Sim
+    from relia.races.real import Workspace, schedule
+    from relia.sim.so101_demo import HOLD, plan_steps, run_scripted
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(60, 80), max_s=10)
     seen = []
@@ -202,9 +202,9 @@ def test_demos_record_the_whole_lift_not_just_up_to_the_success_line(blank_camer
 
 
 def test_so101_sim_records_stages_contact_and_movement_without_changing_the_outcome():
-    from relia.real import Workspace, schedule
-    from relia.so101_demo import run_scripted
-    from relia.so101_sim import JOINTS, SO101Sim
+    from relia.races.real import Workspace, schedule
+    from relia.sim.so101_demo import run_scripted
+    from relia.sim.so101_sim import JOINTS, SO101Sim
 
     s = SO101Sim(size=(60, 80), max_s=10)
     place = schedule(1, 1, Workspace())[0].placement
@@ -223,7 +223,7 @@ def test_a_box_tipped_onto_a_corner_is_not_counted_as_lifted():
     # on a corner, a 4 x 4 x 6 cm box's centre rises about 1.1 cm, past the old 1 cm lift line.
     import numpy as np
 
-    from relia.so101_sim import SO101Sim
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(60, 80))
     s.start_episode()
@@ -243,7 +243,7 @@ def test_a_box_tipped_onto_a_corner_is_not_counted_as_lifted():
 def test_the_lift_line_is_above_any_tip_of_the_box():
     import math
 
-    from relia.so101_sim import LIFT_STAGE_M, SO101Sim
+    from relia.sim.so101_sim import LIFT_STAGE_M, SO101Sim
 
     s = SO101Sim(size=(60, 80))
     hx, hy, hz = s.model.geom("box").size  # half sizes
@@ -252,7 +252,7 @@ def test_the_lift_line_is_above_any_tip_of_the_box():
 
 
 def _grip_roll(s, placement, other=False):
-    from relia.so101_demo import scripted_pick
+    from relia.sim.so101_demo import scripted_pick
 
     s.start_episode(placement=placement)
     for act in scripted_pick(s, other=other):
@@ -265,9 +265,9 @@ def test_so101_scripted_pick_can_take_the_adjacent_face():
     """--other-grip: the same box gripped across the next face, 90 degrees of wrist roll away,
     a grip that is just as valid on a square box; demos that mix the two are what check-demos
     must judge (finding 15)."""
-    from relia.real import Workspace, schedule
-    from relia.so101_demo import run_scripted
-    from relia.so101_sim import SO101Sim
+    from relia.races.real import Workspace, schedule
+    from relia.sim.so101_demo import run_scripted
+    from relia.sim.so101_sim import SO101Sim
 
     s = SO101Sim(size=(60, 80), max_s=10)
     gaps, ok = [], []
@@ -283,7 +283,7 @@ def test_so101_demos_with_no_other_grip_are_unchanged(tmp_path, blank_cameras):
     import numpy as np
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from relia.so101_demo import record_dataset
+    from relia.sim.so101_demo import record_dataset
 
     record_dataset(tmp_path / "a", 3, seed=1, size=(60, 80))
     record_dataset(tmp_path / "b", 3, seed=1, size=(60, 80), other_grip=0.0)

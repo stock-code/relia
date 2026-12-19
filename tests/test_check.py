@@ -1,6 +1,6 @@
 """Tester: `relia check` warns about the traps a first run falls into and estimates the cost."""
 
-from relia.check import LANGUAGE_POLICIES, advice, estimate
+from relia.core.check import LANGUAGE_POLICIES, advice, estimate
 
 
 def test_vla_without_instruction_is_warned_about():

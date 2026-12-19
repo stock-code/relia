@@ -6,8 +6,8 @@ command now. Runners are faked here."""
 
 from test_report import ep
 
-from relia import store
-from relia.verify import batches, verify
+from relia.core import store
+from relia.races.verify import batches, verify
 
 
 def _run(n=30, cells=(("baseline", 0.0),)):
@@ -124,8 +124,8 @@ def test_rows_stored_without_a_stress_record_still_verify_on_the_rest():
 
 def test_rows_from_an_env_verify_cant_rerun_say_so_instead_of_crashing(tmp_path, capsys):
     """Early so101-sim rows (env "sim", no setup recorded) crashed verify with KeyError: 'sim'."""
-    from relia import store
     from relia.cli import main
+    from relia.core import store
 
     f = tmp_path / "rows" / "episodes.jsonl"
     store.append(f, [store.Episode("act10k", "ckpt", "sim", "pick up the box", 0, "baseline", 0.0,

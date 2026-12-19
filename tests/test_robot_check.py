@@ -1,6 +1,6 @@
 """Tester: check-robot catches a policy that would run on inputs it never saw (configs only)."""
 
-from relia.robot_check import check_robot
+from relia.checks.robot_check import check_robot
 
 ACT_SO101 = {  # shape of an ACT checkpoint trained on an SO-101 with two cameras
     "type": "act",
@@ -69,7 +69,7 @@ def test_check_robot_command_exits_1_when_blocked(tmp_path, capsys):
 
 
 def test_a_vla_prompt_that_differs_from_the_training_task_warns():
-    from relia.robot_check import check_task_prompt
+    from relia.checks.robot_check import check_task_prompt
 
     for kind in ("smolvla", "pi05"):
         (w,) = check_task_prompt({"type": kind}, "pick the block", ["put the block in the bin"])
@@ -77,7 +77,7 @@ def test_a_vla_prompt_that_differs_from_the_training_task_warns():
 
 
 def test_a_vla_prompt_matching_a_training_task_passes():
-    from relia.robot_check import check_task_prompt
+    from relia.checks.robot_check import check_task_prompt
 
     tasks = ["stack", "pick up the block and put it in the bin"]
     assert check_task_prompt({"type": "smolvla"}, " pick up the block and put it in the bin ",
@@ -85,7 +85,7 @@ def test_a_vla_prompt_matching_a_training_task_passes():
 
 
 def test_policies_without_a_prompt_are_not_checked():
-    from relia.robot_check import check_task_prompt
+    from relia.checks.robot_check import check_task_prompt
 
     for kind in ("act", "diffusion"):
         assert check_task_prompt({"type": kind}, "anything", ["something else"]) == []

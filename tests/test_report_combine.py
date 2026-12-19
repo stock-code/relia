@@ -6,9 +6,9 @@ import random
 import pytest
 from test_report import ep
 
-from relia import store
 from relia.cli import main
-from relia.report import load_runs, markdown_card, write_report
+from relia.core import store
+from relia.core.report import load_runs, markdown_card, write_report
 
 
 def cell_dir(root, cell, run, axis="baseline", sev=0.0, p=0.9, n=100, seed=0, clip=None):

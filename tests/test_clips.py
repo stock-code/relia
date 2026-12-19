@@ -4,7 +4,7 @@ downscaled), only for the episodes asked for, under the run folder."""
 import numpy as np
 import pytest
 
-from relia.clips import Recorder, wanted
+from relia.sim.clips import Recorder, wanted
 
 
 def test_which_episodes_get_a_clip():
@@ -49,13 +49,15 @@ def test_recorder_copies_frames_so_a_reused_camera_buffer_does_not_overwrite_the
 
 
 def test_pick_clips_none_reaches_gym_runs_and_their_default_stays_failures(monkeypatch, tmp_path):
-    import relia.pick
-    import relia.run
+    import relia.races.pick
+    import relia.sim.run
     from relia.cli import main
 
     seen = []
-    monkeypatch.setattr(relia.run, "load", lambda *a, **k: object())
-    monkeypatch.setattr(relia.run, "run_cell", lambda *a, **k: seen.append(k.get("clips")) or [])
+    monkeypatch.setattr(relia.sim.run, "load", lambda *a, **k: object())
+    monkeypatch.setattr(
+        relia.sim.run, "run_cell", lambda *a, **k: seen.append(k.get("clips")) or []
+    )
 
     class R:
         sentence, survivors = "ok", ["a"]
@@ -65,7 +67,7 @@ def test_pick_clips_none_reaches_gym_runs_and_their_default_stays_failures(monke
             run(seeds[:1])
         return R()
 
-    monkeypatch.setattr(relia.pick, "pick", fake_pick)
+    monkeypatch.setattr(relia.races.pick, "pick", fake_pick)
     args = ["pick", "--policy", "x/a", "--policy", "x/b", "--env", "pusht", "--task", "t"]
     assert main([*args, "--out", str(tmp_path / "1"), "--clips", "none"]) == 0
     assert main([*args, "--out", str(tmp_path / "2")]) == 0

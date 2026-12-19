@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from relia.stats import (
+from relia.core.stats import (
     clustered_paired,
     compare,
     mcnemar_exact,
@@ -115,7 +115,7 @@ def test_cant_tell_interval_is_the_leaders_gap_when_a_leads():
 
 
 def test_an_interval_end_near_zero_keeps_its_side():
-    from relia.stats import signed_points
+    from relia.core.stats import signed_points
 
     assert signed_points(-0.003) == "-0.3" and signed_points(0.003) == "+0.3"
     assert signed_points(0.0004) == "+0.04" and signed_points(-0.0004) == "-0.04"
@@ -210,7 +210,7 @@ def test_paired_compare_uses_the_paired_interval():
 def test_paired_episodes_needed_reaches_80_percent_power_and_is_smaller():
     # Connor (1987): with 16% of seeds solved by A alone and 10% by B alone, a paired test needs
     # far fewer episodes than an unpaired one for the same 6-point gap.
-    from relia.stats import trials_needed_paired
+    from relia.core.stats import trials_needed_paired
 
     n = trials_needed_paired(0.16, 0.10)
     assert n < trials_needed(0.80, 0.74)
@@ -228,7 +228,7 @@ def test_paired_episodes_needed_reaches_80_percent_power_and_is_smaller():
 
 
 def test_cant_tell_on_paired_runs_quotes_the_paired_episodes_needed():
-    from relia.stats import trials_needed_paired
+    from relia.core.stats import trials_needed_paired
 
     a = [True] * 140 + [True] * 16 + [False] * 10 + [False] * 34
     b = [True] * 140 + [False] * 16 + [True] * 10 + [False] * 34
@@ -291,8 +291,8 @@ def test_compare_clusters_on_repeated_starting_states_and_scales_episodes_needed
 
 
 def test_the_report_cell_keeps_an_interval_end_near_zero_on_its_side():
-    from relia.report import _verdict_detail
-    from relia.stats import Verdict
+    from relia.core.report import _verdict_detail
+    from relia.core.stats import Verdict
 
     v = Verdict("can't tell yet", -0.13, (-0.255, 0.001), 0.07, 107, "")
     cell = _verdict_detail(v, "aug", "act")

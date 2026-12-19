@@ -5,8 +5,8 @@ import random
 
 from test_report import ep
 
-from relia import store
-from relia.race import race
+from relia.core import store
+from relia.races.race import race
 
 
 def runner(name, p, rng, calls):

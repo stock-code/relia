@@ -5,7 +5,7 @@ rendering; gym_aloha renders three 640x480 cameras per step and its env returns 
 
 import numpy as np
 
-from relia.fastsim import top_camera_only
+from relia.sim.fastsim import top_camera_only
 
 
 class FakePhysics:

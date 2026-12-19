@@ -1,6 +1,6 @@
 import numpy as np
 
-from relia.run import _frames_cb
+from relia.sim.run import _frames_cb
 
 
 class FakeVenv:

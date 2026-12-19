@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 from test_view_check import smooth_scene
 
-from relia import real, store
 from relia.cli import main
+from relia.core import store
+from relia.races import real
 
 SCENE = smooth_scene()
 TASKS = ["t"]  # the task string the stub training dataset records
@@ -47,10 +48,10 @@ def stub(monkeypatch, live, cams=("front",)):
         grabbed.append((source, size))
         return live
 
-    monkeypatch.setattr("relia.camera.grab_frame", grab)
+    monkeypatch.setattr("relia.checks.camera.grab_frame", grab)
     arm = real.FakeRobot({"x": 0.9, "y": 0.5}, __import__("random").Random(0))
     monkeypatch.setattr("relia.cli._lerobot_robot", lambda args: arm)
-    monkeypatch.setattr("relia.preflight.load_config", lambda p: {"type": "act"})
+    monkeypatch.setattr("relia.checks.preflight.load_config", lambda p: {"type": "act"})
     monkeypatch.setattr(real, "TerminalOperator", lambda *a, **k: real.AutoOperator())
     return grabbed
 
@@ -128,7 +129,7 @@ def test_the_recorded_view_is_plain_floats(monkeypatch, tmp_path):
 def test_verify_does_not_count_the_measured_view_as_a_setup_change():
     from test_report import ep
 
-    from relia.setup import changed_since
+    from relia.core.setup import changed_since
 
     e = ep("a", 1)
     e.setup = {"device": "cpu", "view": {"front": {"dx": 0.01}}}
@@ -165,7 +166,7 @@ def test_grab_frame_sets_the_size_before_reading(monkeypatch):
 
     cv2 = types.SimpleNamespace(VideoCapture=Cap, CAP_PROP_FRAME_WIDTH=3, CAP_PROP_FRAME_HEIGHT=4)
     monkeypatch.setitem(sys.modules, "cv2", cv2)
-    from relia.camera import grab_frame as _grab_frame
+    from relia.checks.camera import grab_frame as _grab_frame
 
     _grab_frame("0", (640, 360))
     assert calls[1:3] == [("set", 3, 640), ("set", 4, 360)]
@@ -173,7 +174,7 @@ def test_grab_frame_sets_the_size_before_reading(monkeypatch):
 
 def test_a_stretched_frame_is_a_warning_not_a_zoom(capsys):
     Image = pytest.importorskip("PIL.Image")  # resizing needs Pillow, not a core dependency
-    from relia.camera import measure_view as _measure_view
+    from relia.checks.camera import measure_view as _measure_view
 
     ref = np.ascontiguousarray(SCENE[30:210])  # 320x180: a 16:9 training view
     live = np.asarray(Image.fromarray(ref).resize((320, 240)))  # the same view squeezed into 4:3
@@ -185,7 +186,7 @@ def test_a_stretched_frame_is_a_warning_not_a_zoom(capsys):
 
 def test_a_vla_prompt_unlike_the_training_task_stops_the_session(monkeypatch, tmp_path, capsys):
     stub(monkeypatch, SCENE)
-    monkeypatch.setattr("relia.preflight.load_config", lambda p: {"type": "smolvla"})
+    monkeypatch.setattr("relia.checks.preflight.load_config", lambda p: {"type": "smolvla"})
     with pytest.raises(SystemExit, match="prompt"):
         main([*args(tmp_path), "--instruction", "pick the block"])
     assert "pick the block" in capsys.readouterr().out
@@ -194,5 +195,5 @@ def test_a_vla_prompt_unlike_the_training_task_stops_the_session(monkeypatch, tm
 
 def test_a_vla_prompt_matching_training_runs(monkeypatch, tmp_path):
     stub(monkeypatch, SCENE)
-    monkeypatch.setattr("relia.preflight.load_config", lambda p: {"type": "smolvla"})
+    monkeypatch.setattr("relia.checks.preflight.load_config", lambda p: {"type": "smolvla"})
     assert main(args(tmp_path)) == 0  # --task t, and the dataset records "t"

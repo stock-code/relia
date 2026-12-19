@@ -8,8 +8,8 @@ import sys
 
 from test_report import ep, make_run
 
-from relia import setup, store
 from relia.cli import main
+from relia.core import setup, store
 
 
 def test_collect_records_versions_device_and_batch_without_importing_torch():
@@ -59,7 +59,7 @@ def test_compare_prints_setup_differences(tmp_path, capsys):
 
 
 def test_report_notes_a_setup_difference_under_the_comparison(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     fa, a = make_run(tmp_path, "act", 0.6, [])
     fb, b = make_run(tmp_path, "act_replan50", 0.95, [], seed=1)
@@ -76,15 +76,15 @@ def test_uncommitted_relia_code_is_marked_dirty(tmp_path, monkeypatch):
 
     repo = tmp_path / "repo"
     pkg = repo / "src" / "relia"
-    pkg.mkdir(parents=True)
-    (pkg / "setup.py").write_text("x = 1\n")
+    (pkg / "core").mkdir(parents=True)
+    (pkg / "core" / "setup.py").write_text("x = 1\n")
     git = ["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "c"], check=True)
-    monkeypatch.setattr(setup, "__file__", str(pkg / "setup.py"))
+    monkeypatch.setattr(setup, "__file__", str(pkg / "core" / "setup.py"))
     assert not setup._relia_code().endswith("+dirty")
-    (pkg / "setup.py").write_text("x = 2\n")
+    (pkg / "cli.py").write_text("x = 2\n")  # a change outside core/ counts too
     assert setup._relia_code().endswith("+dirty")
 
 
@@ -106,7 +106,7 @@ def test_report_moves_unrecorded_setups_to_the_limits_section(tmp_path):
     # Overnight 2026-11-16 the comparison note said "setup not recorded" for every pair, since
     # most stored rows predate setup records: true, but noise above the verdicts. It belongs
     # with the report's other limits, once, with a count.
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     fa, _ = make_run(tmp_path, "act", 0.6, [])
     fb, _ = make_run(tmp_path, "act_replan50", 0.95, [], seed=1)

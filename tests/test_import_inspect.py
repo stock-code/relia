@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from relia import setup
 from relia.cli import main
-from relia.importer import import_inspect_robots
+from relia.core import setup
+from relia.core.importer import import_inspect_robots
 
 
 def _log(tmp_path, name, epochs_by_scene, seed=0, checkpoint="ckpt", reasons=None, simulated=True):

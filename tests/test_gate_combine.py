@@ -73,12 +73,12 @@ def test_gate_says_a_folder_without_rows_has_no_rows(tmp_path, capsys):
 
 
 def test_gate_turns_an_unexpected_crash_into_exit_2_not_a_regression(tmp_path, capsys, monkeypatch):
-    import relia.gate
+    import relia.core.gate
 
     def boom(*a, **k):
         raise PermissionError("rows unreadable")
 
-    monkeypatch.setattr(relia.gate, "gate", boom)
+    monkeypatch.setattr(relia.core.gate, "gate", boom)
     a = cell_dir(tmp_path / "a", "baseline", "act", n=200)
     b = cell_dir(tmp_path / "b", "baseline", "act_v2", n=200)
     assert main(["gate", str(a), str(b)]) == 2

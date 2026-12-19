@@ -5,8 +5,8 @@ import sys
 
 from test_report import make_run
 
-from relia import store
 from relia.cli import main
+from relia.core import store
 
 
 def test_demo_writes_rows_and_a_report_marked_synthetic(tmp_path, capsys):
@@ -52,7 +52,7 @@ def test_demo_refuses_to_overwrite_rows(tmp_path):
 
 
 def test_markdown_card_has_rates_intervals_breaks_and_the_verdict(tmp_path):
-    from relia.report import markdown_card
+    from relia.core.report import markdown_card
 
     fa, a = make_run(tmp_path, "act", 0.7, [("brightness", 0.5, 0.5), ("brightness", 1.0, 0.2)])
     fb, _ = make_run(tmp_path, "act_v2", 0.9, [("brightness", 1.0, 0.5)], seed=1)
@@ -85,7 +85,7 @@ def test_report_without_out_or_markdown_is_refused(tmp_path):
 def test_markdown_card_without_baseline_rows_says_so(tmp_path):
     from test_report import ep
 
-    from relia.report import markdown_card
+    from relia.core.report import markdown_card
 
     f = tmp_path / "x" / "episodes.jsonl"
     store.append(f, [ep("x|y", i, "brightness", 1.0, ok=i % 2 == 0) for i in range(20)])
@@ -98,7 +98,7 @@ def test_markdown_card_without_baseline_rows_says_so(tmp_path):
 
 
 def test_write_demo_twice_replaces_rows_instead_of_doubling(tmp_path):
-    from relia.demo import write_demo
+    from relia.core.demo import write_demo
 
     write_demo(tmp_path)
     a, _ = write_demo(tmp_path)
@@ -106,7 +106,7 @@ def test_write_demo_twice_replaces_rows_instead_of_doubling(tmp_path):
 
 
 def test_markdown_card_names_unlabelled_failures(tmp_path):
-    from relia.report import markdown_card
+    from relia.core.report import markdown_card
 
     f = tmp_path / "r" / "episodes.jsonl"
     rows = [store.Episode("r", "p", "lerobot-eval", "libero", i, "baseline", 0.0, i < 8, 10,

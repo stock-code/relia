@@ -5,8 +5,8 @@ import json
 import pytest
 from test_report import ep
 
-from relia import store
 from relia.cli import main
+from relia.core import store
 
 
 @pytest.fixture

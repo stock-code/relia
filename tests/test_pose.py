@@ -1,7 +1,7 @@
 """check-pose: each joint alone, slowly, against the simulator's picture (no simulator here)."""
 
-from relia import pose
-from relia.so101_sim import JOINTS
+from relia.sim import pose
+from relia.sim.so101_sim import JOINTS
 
 
 class Arm:

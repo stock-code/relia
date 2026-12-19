@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from relia.demos import Demo, check
-from relia.stats import newcombe_diff, wilson
+from relia.checks.demos import Demo, check
+from relia.core.stats import newcombe_diff, wilson
 
 NAMES = ["shoulder_pan.pos", "wrist_roll.pos", "gripper.pos"]
 
@@ -96,7 +96,7 @@ def test_a_wide_but_smooth_turn_is_not_contradictory():
 
 
 def test_action_names_from_a_list_a_nested_dict_or_nothing():
-    from relia.demos import action_names
+    from relia.checks.demos import action_names
 
     assert action_names(["a.pos", "b.pos"], 2) == ["a.pos", "b.pos"]
     assert action_names({"motors": ["a.pos", "gripper.pos"]}, 2) == ["a.pos", "gripper.pos"]
@@ -179,7 +179,7 @@ def two_grip(share, rng):
 
 
 def test_the_joint_table_shows_every_joint_flagged_or_not():
-    from relia.demos import joint_table
+    from relia.checks.demos import joint_table
 
     r = check(two_grip(0.5, np.random.default_rng(2)), NAMES)
     table = joint_table(r)
@@ -193,7 +193,7 @@ def test_the_joint_table_shows_every_joint_flagged_or_not():
 
 
 def test_too_few_demos_for_a_joint_table_says_so():
-    from relia.demos import joint_table
+    from relia.checks.demos import joint_table
 
     rng = np.random.default_rng(3)
     r = check([demo(x, 20, rng) for x in (4, 20, 40)], NAMES)
@@ -201,7 +201,7 @@ def test_too_few_demos_for_a_joint_table_says_so():
 
 
 def test_compare_gives_each_joints_share_before_and_after():
-    from relia.demos import compare
+    from relia.checks.demos import compare
 
     rng = np.random.default_rng(4)
     before, after = check(two_grip(0.5, rng), NAMES), check(two_grip(0, rng), NAMES)
@@ -223,7 +223,7 @@ def test_compare_gives_each_joints_share_before_and_after():
 
 
 def test_compare_refuses_datasets_with_different_joints():
-    from relia.demos import compare
+    from relia.checks.demos import compare
 
     rng = np.random.default_rng(5)
     a = check(two_grip(0.5, rng), NAMES)
@@ -233,7 +233,7 @@ def test_compare_refuses_datasets_with_different_joints():
 
 
 def test_a_rounded_ten_percent_is_shown_as_a_count():
-    from relia.demos import Checked, JointCheck, joint_table
+    from relia.checks.demos import Checked, JointCheck, joint_table
 
     jc = JointCheck("wrist_roll.pos", 2 / 21, 120.0, (0, 1))  # 9.5%: under the 10% flag
     r = Checked(21, 5, [jc], [], 0.0, (60, 60), "")
@@ -269,7 +269,7 @@ def test_cut_off_episodes_are_listed_and_settled_ones_are_not():
 def test_to_dict_is_json_with_every_episode_list():
     import json
 
-    from relia.demos import to_dict
+    from relia.checks.demos import to_dict
 
     rng = np.random.default_rng(8)
     r = check(two_grip(0.5, rng), NAMES)
@@ -283,7 +283,7 @@ def test_to_dict_is_json_with_every_episode_list():
 def test_listed_episodes_come_with_how_often_they_were_the_odd_ones():
     # finding 15: on other30, 22 of the 45 episodes listed on wrist_roll took the other grip; the
     # rest were usual-grip demos, so the list is where to look, not what to delete
-    from relia.demos import EPISODES_NOTE, joint_table, to_dict
+    from relia.checks.demos import EPISODES_NOTE, joint_table, to_dict
 
     rng = np.random.default_rng(8)
     r = check(two_grip(0.5, rng), NAMES)
@@ -295,7 +295,7 @@ def test_listed_episodes_come_with_how_often_they_were_the_odd_ones():
 
 
 def test_a_table_listing_unflagged_episodes_carries_the_note_itself():
-    from relia.demos import EPISODES_NOTE, Checked, JointCheck, joint_table
+    from relia.checks.demos import EPISODES_NOTE, Checked, JointCheck, joint_table
 
     jc = JointCheck("wrist_roll.pos", 2 / 21, 120.0, (0, 1), (4, 9))  # listed, under the flag
     r = Checked(21, 5, [jc], [], 0.0, (60, 60), "No contradictions or cut-off endings found.")
@@ -303,7 +303,7 @@ def test_a_table_listing_unflagged_episodes_carries_the_note_itself():
 
 
 def test_no_note_when_no_episode_is_listed():
-    from relia.demos import EPISODES_NOTE, joint_table
+    from relia.checks.demos import EPISODES_NOTE, joint_table
 
     rng = np.random.default_rng(7)
     clean = check([demo(x, 20, rng) for x in range(4, 56, 2)], NAMES)
@@ -311,7 +311,7 @@ def test_no_note_when_no_episode_is_listed():
 
 
 def test_each_joint_reports_its_action_range_and_core_spread():
-    from relia.demos import joint_table, to_dict
+    from relia.checks.demos import joint_table, to_dict
 
     demos = two_grip(0.5, np.random.default_rng(5))
     r = check(demos, NAMES)
@@ -345,7 +345,7 @@ def _shifted(dx, rng):
 
 
 def test_compare_names_a_joint_whose_range_moved_and_stays_quiet_otherwise():
-    from relia.demos import compare, range_shifts
+    from relia.checks.demos import compare, range_shifts
 
     rng = np.random.default_rng(6)
     base, skewed = check(_shifted(0, rng), NAMES), check(_shifted(-26, rng), NAMES)
@@ -359,7 +359,7 @@ def test_compare_names_a_joint_whose_range_moved_and_stays_quiet_otherwise():
 
 
 def test_a_narrower_range_is_said_as_narrower_not_outside():
-    from relia.demos import compare
+    from relia.checks.demos import compare
 
     rng = np.random.default_rng(7)
     wide, narrow = check(_shifted(-26, rng), NAMES), check(_shifted(0, rng), NAMES)
@@ -368,7 +368,7 @@ def test_a_narrower_range_is_said_as_narrower_not_outside():
 
 
 def test_a_range_shift_names_the_episodes_outside_the_first_range():
-    from relia.demos import compare, range_shifts
+    from relia.checks.demos import compare, range_shifts
 
     rng = np.random.default_rng(8)
     base, skewed = check(_shifted(0, rng), NAMES), check(_shifted(-26, rng), NAMES)
@@ -382,7 +382,7 @@ def test_two_halves_of_one_collection_are_not_called_a_clear_shift():
     """min and max grow with every episode, so two random halves of one collection differ by
     more than 10 degrees most of the time (87 of 120 splits of six public SO-101 sets): only a
     reach random splits rarely give is called clear."""
-    from relia.demos import compare, range_shifts
+    from relia.checks.demos import compare, range_shifts
 
     rng = np.random.default_rng(9)
     xs = rng.permutation(np.arange(4, 56, 1))
@@ -395,7 +395,7 @@ def test_two_halves_of_one_collection_are_not_called_a_clear_shift():
 
 
 def test_a_batch_recorded_off_to_one_side_is_a_clear_shift():
-    from relia.demos import range_shifts
+    from relia.checks.demos import range_shifts
 
     rng = np.random.default_rng(10)
     base, skewed = check(_shifted(0, rng), NAMES), check(_shifted(-26, rng), NAMES)
@@ -404,7 +404,7 @@ def test_a_batch_recorded_off_to_one_side_is_a_clear_shift():
 
 
 def test_range_shifts_without_per_demo_spans_never_claims_a_clear_shift():
-    from relia.demos import Checked, JointCheck, range_shifts
+    from relia.checks.demos import Checked, JointCheck, range_shifts
 
     a = Checked(5, 4, [JointCheck("shoulder_pan.pos", 0, 0, (0, 1), span=(-60, -20))], [], 0,
                 (10, 10), "")  # fmt: skip
@@ -412,13 +412,13 @@ def test_range_shifts_without_per_demo_spans_never_claims_a_clear_shift():
                 (10, 10), "")  # fmt: skip
     (s,) = range_shifts(a, b)
     assert not s["clear"] and s["episodes"] == []
-    from relia.demos import compare
+    from relia.checks.demos import compare
 
     assert "nan" not in compare(a, b)
 
 
 def test_an_interval_end_just_below_zero_stays_below_it():
-    from relia.demos import _keep_side
+    from relia.checks.demos import _keep_side
 
     assert _keep_side(-0.04) == -0.04 and _keep_side(0.04) == 0.04
     assert _keep_side(0.0) == 0.0 and _keep_side(-12.34) == -12.3

@@ -1,12 +1,12 @@
 import random
 
-from relia import store
-from relia.report import Rate, breaking_point, paired_outcomes, summary_text, write_report
+from relia.core import store
+from relia.core.report import Rate, breaking_point, paired_outcomes, summary_text, write_report
 
 
 def ep(run, seed, axis="baseline", sev=0.0, ok=True, rewards=None, task="AlohaTransferCube-v0"):
     r = rewards or ([0, 1, 2, 4] if ok else [0, 1, 1])
-    from relia.taxonomy import classify
+    from relia.core.taxonomy import classify
 
     return store.Episode(
         run, f"models/{run}", "aloha", task, seed, axis, sev, ok, len(r), r, classify(task, r, ok)
@@ -103,7 +103,7 @@ def test_combined_axis_is_described_in_tiles_and_summary(tmp_path):
 def test_comparing_runs_says_training_seeds_were_not_checked(tmp_path):
     """Changing only the training seed moved one so101-sim checkpoint by 17 points (finding 17):
     a paired gap between two runs is for those weights, not for the recipe or data."""
-    from relia.report import markdown_card
+    from relia.core.report import markdown_card
 
     a, _ = make_run(tmp_path, "a", 0.7, [], n=40)
     b, _ = make_run(tmp_path, "b", 0.8, [], n=40)
@@ -115,7 +115,7 @@ def test_comparing_runs_says_training_seeds_were_not_checked(tmp_path):
 
 
 def test_one_policy_split_across_files_gets_no_seed_caveat(tmp_path):
-    from relia.report import markdown_card
+    from relia.core.report import markdown_card
 
     f1 = tmp_path / "x1" / "episodes.jsonl"
     f2 = tmp_path / "x2" / "episodes.jsonl"

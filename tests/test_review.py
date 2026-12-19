@@ -7,8 +7,8 @@ import urllib.request
 
 from test_report import fixed_cell
 
-from relia import store
-from relia.review import accuracy, make_server, queue, read_reviews
+from relia.core import store
+from relia.core.review import accuracy, make_server, queue, read_reviews
 
 DROP = "dropped: lifted the cube, never reached the handover"
 TOUCH = "touched the cube, never lifted it"
@@ -103,7 +103,7 @@ def test_clips_stream_with_ranges_so_videos_can_seek(tmp_path):
 
 
 def test_report_shows_rule_accuracy_from_reviews(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     f, _ = failures(tmp_path)
     rows = [
@@ -149,9 +149,9 @@ def test_a_reviewed_episode_counts_once_with_its_latest_verdict():
 
 def test_reviews_that_drove_a_rule_change_are_left_out_of_accuracy(tmp_path):
     """A correction the rules were then changed to match would count as agreement: biased."""
-    from relia import store
     from relia.cli import main
-    from relia.report import write_report
+    from relia.core import store
+    from relia.core.report import write_report
 
     f, eps = failures(tmp_path)
     blip = [0.0] * 20 + [2.0] + [0.0] * 10  # a one-frame "lift": the new rule says touched
@@ -172,8 +172,8 @@ def test_reviews_that_drove_a_rule_change_are_left_out_of_accuracy(tmp_path):
 def test_a_confirmed_label_the_rules_later_overturn_counts_against_them(tmp_path):
     """Real finding (seed 1121): a person confirmed 'never touched'; contact data later said
     touched. The rule wasn't fit to that review, so it must count as a disagreement, not vanish."""
-    from relia import store
-    from relia.report import write_report
+    from relia.core import store
+    from relia.core.report import write_report
 
     f, eps = failures(tmp_path)
     nt = next(e for e in eps if e.label == "never touched the cube")
@@ -217,7 +217,7 @@ def test_review_takes_the_episodes_file_as_well_as_its_folder(tmp_path):
     class Args:
         run, port, per_label = str(f), 0, 5
 
-    import relia.review as review
+    import relia.core.review as review
 
     started = []
 

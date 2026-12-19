@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from relia.drift import baseline_from, monitor
+from relia.core.drift import baseline_from, monitor
 
 
 def stream(p, n, seed):
@@ -45,8 +45,8 @@ def test_a_baseline_from_an_earlier_run_is_its_lower_bound():
 def test_drift_command_exits_1_on_a_drop_and_0_otherwise(tmp_path, capsys):
     from test_report import ep
 
-    from relia import store
     from relia.cli import main
+    from relia.core import store
 
     good = [ep("p", i, ok=i % 10 != 0) for i in range(200)]  # 90%
     bad = [ep("p", i, ok=i % 2 == 0) for i in range(200)]  # 50%

@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from relia.perturb import perturb_image
-from relia.view_check import check_view, compare_view, reference_frame
+from relia.checks.view_check import check_view, compare_view, reference_frame
+from relia.sim.perturb import perturb_image
 
 
 def scene(seed=0, h=96, w=128):
@@ -126,7 +126,7 @@ def test_tilt_and_zoom_warn_with_the_matching_stress_severity():
 
 
 def test_a_camera_further_away_reads_back_and_says_relia_only_tests_closer():
-    from relia.perturb import warp
+    from relia.sim.perturb import warp
 
     ref = smooth_scene()
     far = warp(ref.astype(np.float32), 0.0, 0.85).astype(np.uint8)
@@ -137,7 +137,7 @@ def test_a_camera_further_away_reads_back_and_says_relia_only_tests_closer():
 
 
 def test_tilt_and_zoom_past_relias_largest_say_so_instead_of_severity_one():
-    from relia.view_check import View
+    from relia.checks.view_check import View
 
     w = check_view(View(0.0, 0.0, 1.0, degrees=35.0))
     assert len(w) == 1 and "beyond relia's largest tilt (20°)" in w[0].text

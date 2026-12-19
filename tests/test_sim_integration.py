@@ -13,7 +13,7 @@ TASK = "AlohaTransferCube-v0"
 
 
 def test_sim_same_seeds_give_identical_rows(tmp_path):
-    from relia.run import load, run_cell
+    from relia.sim.run import load, run_cell
 
     m = load(POLICY, "aloha", TASK)
     runs = [
@@ -25,7 +25,7 @@ def test_sim_same_seeds_give_identical_rows(tmp_path):
 
 
 def test_sim_severity_zero_matches_baseline(tmp_path):
-    from relia.run import load, run_cell
+    from relia.sim.run import load, run_cell
 
     m = load(POLICY, "aloha", TASK)
     base = run_cell(m, "baseline", 0.0, [1000, 1001], tmp_path, "t", batch=2, clips="none")
@@ -39,9 +39,9 @@ def test_sim_the_robot_driver_reproduces_lerobots_rollout(tmp_path):
     from lerobot.envs.configs import AlohaEnvConfig
     from lerobot.robots.sim_robot import SimRobotConfig
 
-    from relia.lerobot_robot import LerobotRobot
-    from relia.real import Pair
-    from relia.run import load, run_cell
+    from relia.races.real import Pair
+    from relia.robot.lerobot_robot import LerobotRobot
+    from relia.sim.run import load, run_cell
 
     seeds = [1000, 1001, 1002]
     m = load(POLICY, "aloha", TASK)
@@ -65,8 +65,8 @@ def test_sim_the_driver_seeds_the_policy_before_each_episode(monkeypatch):
     import lerobot.utils.feature_utils as fu
     import lerobot.utils.random_utils as ru
 
-    from relia.lerobot_robot import LerobotRobot, Loaded
-    from relia.real import Pair, policy_seed
+    from relia.races.real import Pair, policy_seed
+    from relia.robot.lerobot_robot import LerobotRobot, Loaded
 
     calls = []
     monkeypatch.setattr(ru, "set_seed", lambda s: calls.append(("seed", s)))
@@ -107,8 +107,8 @@ def test_sim_the_driver_measures_commands_outside_the_demos_without_changing_the
     import lerobot.utils.feature_utils as fu
     import lerobot.utils.random_utils as ru
 
-    from relia.lerobot_robot import LerobotRobot, Loaded
-    from relia.real import Pair
+    from relia.races.real import Pair
+    from relia.robot.lerobot_robot import LerobotRobot, Loaded
 
     plan = iter([10.0, 52.0, 20.0] * 2)
     monkeypatch.setattr(ru, "set_seed", lambda s: None)
@@ -187,7 +187,7 @@ def _so101_like(order):
 def test_sim_the_driver_feeds_joints_in_the_checkpoints_order_as_rollout_does():
     """lerobot-rollout reorders the arm's joints to the checkpoint's and drops non-joint
     readings; the driver must build the same frame and command layout."""
-    from relia.lerobot_robot import match_rollout
+    from relia.robot.lerobot_robot import match_rollout
 
     class Policy:
         config = type("C", (), {"action_feature_names": ["shoulder.pos", "elbow.pos"]})()
@@ -205,7 +205,7 @@ def test_sim_the_driver_feeds_joints_in_the_checkpoints_order_as_rollout_does():
 def test_sim_the_driver_holds_a_relative_action_anchor_as_rollout_does():
     from lerobot.processor.relative_action_processor import RelativeActionsProcessorStep
 
-    from relia.lerobot_robot import match_rollout
+    from relia.robot.lerobot_robot import match_rollout
 
     class Policy:
         config = type("C", (), {"action_feature_names": None})()
@@ -227,8 +227,8 @@ def test_sim_a_wrist_only_arm_still_records_its_clip(monkeypatch):
     import lerobot.utils.random_utils as ru
     import numpy as np
 
-    from relia.lerobot_robot import LerobotRobot, Loaded
-    from relia.real import Pair
+    from relia.races.real import Pair
+    from relia.robot.lerobot_robot import LerobotRobot, Loaded
 
     monkeypatch.setattr(ru, "set_seed", lambda s: None)
     monkeypatch.setattr(cu, "predict_action", lambda *a, **k: None)

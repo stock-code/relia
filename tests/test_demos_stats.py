@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from relia import dataset_stats
+from relia.checks import dataset_stats
 from relia.cli import main
 
 JOINTS = ["shoulder_pan.pos", "shoulder_lift.pos", "elbow_flex.pos", "wrist_flex.pos",

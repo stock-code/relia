@@ -4,7 +4,7 @@ clamped. Pure numpy, no torch."""
 import numpy as np
 import pytest
 
-from relia.envelope import bounds, excursions, sentence
+from relia.core.envelope import bounds, excursions, sentence
 
 NAMES = ["shoulder_pan.pos", "elbow_flex.pos", "gripper.pos"]
 
@@ -53,7 +53,7 @@ def test_bounds_need_one_name_per_column():
 
 
 def test_a_row_records_the_envelope_only_when_something_left_it():
-    from relia.real import Pair, RobotRun, _row
+    from relia.races.real import Pair, RobotRun, _row
 
     pair = Pair(0, {"x_mm": 100.0}, "ab")
     quiet = _row("a", "p", "t", pair, RobotRun(steps=5), True, "op", 0)
@@ -89,7 +89,7 @@ def starts():
 
 
 def test_start_bounds_are_the_range_of_the_demos_first_frames():
-    from relia.envelope import start_bounds
+    from relia.core.envelope import start_bounds
 
     assert start_bounds(starts(), START_NAMES) == {
         "shoulder_lift.pos": (-15.0, -5.0),
@@ -99,7 +99,7 @@ def test_start_bounds_are_the_range_of_the_demos_first_frames():
 
 
 def test_a_start_within_the_margin_is_not_flagged():
-    from relia.envelope import check_start_pose, start_bounds
+    from relia.core.envelope import check_start_pose, start_bounds
 
     lim = start_bounds(starts(), START_NAMES)
     now = {"shoulder_lift.pos": -29.0, "elbow_flex.pos": 109.0, "gripper.pos": 29.0}
@@ -107,7 +107,7 @@ def test_a_start_within_the_margin_is_not_flagged():
 
 
 def test_a_joint_far_outside_the_demos_start_range_is_named_with_its_angle_and_range():
-    from relia.envelope import check_start_pose, start_bounds
+    from relia.core.envelope import check_start_pose, start_bounds
 
     lim = start_bounds(starts(), START_NAMES)
     now = {"shoulder_lift.pos": -90.0, "elbow_flex.pos": 92.0, "gripper.pos": 5.0}
@@ -116,7 +116,7 @@ def test_a_joint_far_outside_the_demos_start_range_is_named_with_its_angle_and_r
 
 
 def test_the_gripper_has_its_own_margin():
-    from relia.envelope import check_start_pose, start_bounds
+    from relia.core.envelope import check_start_pose, start_bounds
 
     lim = start_bounds(starts(), START_NAMES)
     near = {"shoulder_lift.pos": -10.0, "elbow_flex.pos": 92.0, "gripper.pos": 29.0}
@@ -126,7 +126,7 @@ def test_the_gripper_has_its_own_margin():
 
 
 def test_joints_the_arm_does_not_report_or_nan_readings():
-    from relia.envelope import check_start_pose, start_bounds
+    from relia.core.envelope import check_start_pose, start_bounds
 
     lim = start_bounds(starts(), START_NAMES)
     now = {"shoulder_lift.pos": float("nan"), "gripper.pos": 5.0}

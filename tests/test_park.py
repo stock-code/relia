@@ -1,9 +1,9 @@
 """lerobot turns the follower's torque off on disconnect: the arm must be back at rest first,
 or it drops from wherever the last episode left it (holding the box up, at the end of a pick)."""
 
-from relia import pose
-from relia.lerobot_robot import LerobotRobot
-from relia.so101_sim import JOINTS
+from relia.robot.lerobot_robot import LerobotRobot
+from relia.sim import pose
+from relia.sim.so101_sim import JOINTS
 
 REST = {j: (-90.0 if j != "gripper.pos" else 2.0) for j in JOINTS}
 UP = {j: (10.0 if j != "gripper.pos" else 30.0) for j in JOINTS}  # mid-lift
@@ -90,7 +90,7 @@ def _each_episode_is_followed_by_a_reset(log):
 def test_race_real_parks_the_arm_after_every_episode_including_a_redo():
     import random
 
-    from relia.real import FakeRobot, Workspace, race_real, schedule
+    from relia.races.real import FakeRobot, Workspace, race_real, schedule
 
     op = Logged(redo={(0, "new")})
     robot = FakeRobot({"a": 0.5, "b": 0.5}, random.Random(0))
@@ -104,7 +104,7 @@ def test_race_real_parks_the_arm_after_every_episode_including_a_redo():
 def test_a_robot_without_reset_runs_as_before():
     import random
 
-    from relia.real import AutoOperator, FakeRobot, Workspace, race_real, schedule
+    from relia.races.real import AutoOperator, FakeRobot, Workspace, race_real, schedule
 
     robot = FakeRobot({"a": 0.5, "b": 0.5}, random.Random(0))
     _, a, b = race_real(robot, AutoOperator(), ("a", "b"), ("old", "new"), "pick",
@@ -113,8 +113,8 @@ def test_a_robot_without_reset_runs_as_before():
 
 
 def test_replay_scripted_parks_the_arm_after_every_episode_including_a_redo():
-    from relia.real import RobotRun, Workspace, schedule
-    from relia.scripted import replay
+    from relia.races.real import RobotRun, Workspace, schedule
+    from relia.sim.scripted import replay
 
     op = Logged(redo={(1, "scripted")})
 
@@ -131,7 +131,7 @@ def test_replay_scripted_parks_the_arm_after_every_episode_including_a_redo():
 
 
 def test_the_real_arm_parks_between_episodes_and_sims_do_not():
-    from relia.scripted import Replay
+    from relia.sim.scripted import Replay
 
     arm = Arm()
     arm.q = dict(UP)

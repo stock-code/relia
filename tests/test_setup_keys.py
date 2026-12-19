@@ -8,7 +8,8 @@ key is added, not found later in a false warning."""
 import ast
 from pathlib import Path
 
-from relia import real, setup
+from relia.core import setup
+from relia.races import real
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "relia"
 
@@ -30,7 +31,7 @@ def _recorded_keys() -> dict[str, str]:
     """Keys written into `made_by` anywhere in relia, with the file that writes each: by
     assignment, `|=`, `made_by[key] = ...`, `made_by.update({...})` or `.setdefault(key, ...)`."""
     keys: dict[str, str] = {}
-    for f in sorted(SRC.glob("*.py")):
+    for f in sorted(SRC.rglob("*.py")):
         for n in ast.walk(ast.parse(f.read_text())):
             found = []
             if isinstance(n, ast.Assign | ast.AugAssign):
@@ -67,7 +68,7 @@ def test_every_recorded_setup_key_is_classified():
         k: f for k, f in _recorded_keys().items() if k not in setup.SETUP_KEYS | setup.NOT_SETUP
     }
     assert not unclassified, (
-        f"classify these setup keys in src/relia/setup.py: {unclassified}. "
+        f"classify these setup keys in src/relia/core/setup.py: {unclassified}. "
         "SETUP_KEYS if a change to it changes how the run executes; MEASURED_KEYS if it only "
         "measures; POLICY_KEYS if it is part of the policy under test"
     )

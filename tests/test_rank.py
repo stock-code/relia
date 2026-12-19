@@ -1,7 +1,7 @@
 import random
 
-from relia import store
-from relia.rank import Trial, from_csv, from_episodes, rank
+from relia.core import store
+from relia.core.rank import Trial, from_csv, from_episodes, rank
 
 
 def trials(policy, rate, n=120, group="t", seed=0, paired=False):
