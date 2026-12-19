@@ -1,5 +1,5 @@
 [project]
-name = "relia"
+name = "relia-robotics"
 version = "0.1.0"
 description = "Honest reliability reports for robot policies: success rates with confidence intervals, trials needed, and a failure taxonomy."
 readme = "README.md"
@@ -38,6 +38,10 @@ dev = ["pytest>=8", "ruff>=0.6", "gymnasium>=1.0"]  # gymnasium: wrapper tests r
 [build-system]
 requires = ["hatchling>=1.27"]  # PEP 639 license fields
 build-backend = "hatchling.build"
+
+# The PyPI name is relia-robotics; the import package is still src/relia.
+[tool.hatch.build.targets.wheel]
+packages = ["src/relia"]
 
 [tool.pytest.ini_options]
 pythonpath = ["tests"]

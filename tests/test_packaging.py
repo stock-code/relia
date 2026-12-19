@@ -44,9 +44,23 @@ def test_typed_marker_ships_in_the_wheel(tmp_path):
     assert (ROOT / "src" / "relia" / "py.typed").exists()
     subprocess.run(["uv", "build", "--wheel", "-q", "--out-dir", str(tmp_path)], cwd=ROOT,
                    check=True)  # fmt: skip
-    (whl,) = tmp_path.glob("relia-*.whl")
+    (whl,) = tmp_path.glob("relia_robotics-*.whl")
     assert "relia/py.typed" in zipfile.ZipFile(whl).namelist()
 
 
 def test_first_public_release_is_0_1_0():
     assert PROJECT["version"] == "0.1.0"
+
+
+def test_pypi_name_is_relia_robotics_and_the_command_stays_relia():
+    # PyPI refuses "relia" (too similar to an existing project); import and command stay relia
+    assert PROJECT["name"] == "relia-robotics"
+    assert PROJECT["scripts"] == {"relia": "relia.cli:main"}
+    assert (
+        "https://pypi.org/project/relia-robotics/"
+        in (ROOT / ".github/workflows/publish.yml").read_text()
+    )
+
+
+def test_readme_shows_the_pypi_install():
+    assert "pip install relia-robotics" in (ROOT / "README.md").read_text()

@@ -2129,7 +2129,7 @@ wheels = [
 ]
 
 [[package]]
-name = "relia"
+name = "relia-robotics"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

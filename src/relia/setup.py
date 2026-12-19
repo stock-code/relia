@@ -34,7 +34,7 @@ def _relia_code() -> str | None:
             text=True, timeout=5, check=True,
         ).stdout.strip()  # fmt: skip
     except (OSError, subprocess.SubprocessError):
-        return _version("relia")
+        return _version("relia-robotics")
     return sha + ("+dirty" if dirty else "")
 
 
