@@ -84,3 +84,43 @@ def test_cli_bad_csv_and_repeats_exit_2(tmp_path, capsys):
     assert main(["import", str(a), "--name", "a", "--out", out, "--append"]) == 2
     assert "already in" in capsys.readouterr().out
     assert len(store.read(tmp_path / "a")) == 60
+
+
+def _cells(tmp_path, name, axis, sev, ok):
+    rows = [f"{s},{int(ok(s))},{axis},{sev}" for s in range(40)]
+    return write(tmp_path / f"{name}_{axis}.csv", "seed,success,axis,severity", rows)
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_compare_takes_a_custom_axis_it_suggests(tmp_path, capsys, as_json):
+    for name, ok in (("a", lambda s: s % 2 == 0), ("b", lambda s: s % 4 != 3)):
+        csv = _cells(tmp_path, name, "lighting", 0.5, ok)
+        assert main(["import", str(csv), "--name", name, "--out", str(tmp_path / name)]) == 0
+    capsys.readouterr()
+    argv = ["compare", str(tmp_path / "a"), str(tmp_path / "b"), "--axis", "lighting",
+            "--severity", "0.5"] + (["--json"] if as_json else [])  # fmt: skip
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    if as_json:
+        assert json.loads(out)["verdict"] != "error"
+    else:
+        assert "Paired on the 40 seeds" in out
+
+
+def test_compare_still_orders_built_in_axes(tmp_path, capsys):
+    from relia.cli import _compare_axis
+
+    assert _compare_axis("camera_shift+brightness") == _compare_axis("brightness+camera_shift")
+    assert _compare_axis(" lighting ") == "lighting"
+
+
+def test_append_another_cell_on_the_same_seeds(tmp_path, capsys):
+    out = str(tmp_path / "a")
+    base = _cells(tmp_path, "a", "baseline", 0, lambda s: True)
+    stress = _cells(tmp_path, "a", "brightness", 0.5, lambda s: s % 2 == 0)
+    assert main(["import", str(base), "--name", "a", "--out", out]) == 0
+    assert main(["import", str(stress), "--name", "a", "--out", out, "--append"]) == 0
+    assert len(store.read(tmp_path / "a")) == 80
+    assert main(["import", str(stress), "--name", "a", "--out", out, "--append"]) == 2
+    assert "already in" in capsys.readouterr().out
+    assert len(store.read(tmp_path / "a")) == 80
