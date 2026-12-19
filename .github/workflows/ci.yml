@@ -23,6 +23,20 @@ jobs:
       - run: uv python install 3.12
       - run: uv sync --python 3.12
       - run: scripts/gate.sh
+  # The core on newer Pythons (pip users on Homebrew get 3.14). Tests only: lint and format are
+  # the same code, already checked by gate. The simulators stay on 3.12 (sim.yml).
+  newer-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv python install ${{ matrix.python }}
+      - run: uv sync --python ${{ matrix.python }}
+      - run: uv run --python ${{ matrix.python }} pytest -q
   action-selftest:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -7,7 +7,8 @@ description: Evaluate, compare and gate LeRobot / SO-101 robot policies and audi
 
 relia measures robot policies the way a careful reviewer would: every success rate is k/n with
 a 95% interval, two policies are compared on the same seeds (paired), and a race stops as soon
-as the difference is clear. Run it with `uv run relia <command>` from a checkout.
+as the difference is clear. Install it with `pip install relia-robotics` (Python 3.12+) and run
+`relia <command>`, or `uv run relia <command>` from a checkout.
 
 ## Which command, when
 

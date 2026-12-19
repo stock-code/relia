@@ -63,3 +63,9 @@ def test_dependabot_titles_pass_and_everyone_else_keeps_the_rule():
     assert _title_check("build(deps): Bump x", "dependabot[bot]") == 1  # only its own shape
     assert _title_check("fix(review): take the rows file", "stock-code") == 0
     assert _title_check("Fix stuff.", "stock-code") == 1
+
+
+def test_ci_tests_the_core_on_python_313_and_314():
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert 'python: ["3.13", "3.14"]' in ci
+    assert "\n  gate:" in ci  # the required check keeps its name
