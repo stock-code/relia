@@ -184,3 +184,56 @@ def test_a_confirmed_label_the_rules_later_overturn_counts_against_them(tmp_path
     store.write(f, eps)
     out = write_report([f], tmp_path / "r.html").read_text()
     assert "0 of 1 sampled labels confirmed" in out and "left out" not in out
+
+
+def _page(srv) -> str:
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        return urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/").read().decode()
+    finally:
+        srv.shutdown()
+
+
+def test_failures_without_clips_say_why_nothing_shows(tmp_path):
+    # `relia demo` rows have failures but no clips: the page said "Nothing left to review"
+    f, eps = failures(tmp_path)
+    for e in eps:
+        e.clip = None
+    f.unlink()
+    store.append(f, eps)
+    page = _page(make_server(f.parent, port=0))
+    assert "Nothing left to review" not in page
+    assert f"{len(eps)} failures" in page and "no clips" in page
+
+
+def test_review_takes_the_episodes_file_as_well_as_its_folder(tmp_path):
+    # the report's "Not checked" line names the rows file; `relia review <file>` crashed
+    from relia.cli import cmd_review
+
+    f, _ = failures(tmp_path)
+    srv = make_server(f, port=0)  # the file, not its folder
+    assert "never touched the cube" in _page(srv)
+
+    class Args:
+        run, port, per_label = str(f), 0, 5
+
+    import relia.review as review
+
+    started = []
+
+    class Stopped:  # serves until Ctrl-C, which comes at once
+        server_address = ("127.0.0.1", 0)
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+    def fake(run_dir, port, per_label):
+        started.append(run_dir)
+        return Stopped()
+
+    orig, review.make_server = review.make_server, fake
+    try:
+        assert cmd_review(Args()) == 0
+    finally:
+        review.make_server = orig
+    assert started == [f.parent]
