@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/stock-code/relia/actions/workflows/ci.yml/badge.svg)](https://github.com/stock-code/relia/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![Python 3.12](https://img.shields.io/badge/python-3.12-black)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-black)
 [![reliarobotics.com](https://img.shields.io/badge/site-reliarobotics.com-black)](https://reliarobotics.com)
 
 **A verdict you can trust about your robot policy: is it better, what breaks it, how it fails.**
@@ -33,10 +33,11 @@ or read a [sample report](https://reliarobotics.com/demo/report) (synthetic data
 
 ## Quickstart
 
-See it first, on any machine (no GPU, no torch; made-up rows, marked as such):
+See it first, on any machine with Python 3.12 or newer (no GPU, no torch; made-up rows, marked
+as such). The package is `relia-robotics`; the command and the import are `relia`:
 
 ```bash
-uv sync && uv run relia demo --out relia-demo   # two synthetic runs, a gate verdict, relia-demo/report.html
+pip install relia-robotics && relia demo --out relia-demo   # two synthetic runs, a gate verdict, relia-demo/report.html
 ```
 
 It prints a summary and a gate verdict like this (synthetic data):
@@ -52,14 +53,15 @@ PASS: candidate vs current, 5 cells, family-wise 95%
   ...
 ```
 
-Or install it from PyPI (the package is `relia-robotics`; the command and the import are `relia`):
+Or from a checkout:
 
 ```bash
-pip install relia-robotics && relia demo --out relia-demo
+uv sync && uv run relia demo --out relia-demo
 ```
 
 Then on your own policies (`uv sync --extra sim` installs torch, lerobot 0.7.0 and the PushT and
-ALOHA simulators, Python 3.12).
+ALOHA simulators; tested on Python 3.12, and not installable on 3.14, since lerobot 0.7.0 pins
+numpy below 2.3).
 
 ### Evaluate and stress-test
 

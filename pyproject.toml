@@ -5,7 +5,7 @@ description = "Honest reliability reports for robot policies: success rates with
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 authors = [{ name = "Shubham Gajera" }]
 keywords = ["robotics", "lerobot", "evaluation", "policy", "statistics", "simulation", "so101"]
 classifiers = [
@@ -13,9 +13,12 @@ classifiers = [
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = ["numpy>=1.26"]
+# numpy 2.2 has no Python 3.14 wheel, and its source build there returns wrong np.clip results
+dependencies = ["numpy>=1.26", "numpy>=2.3.2; python_version >= '3.14'"]
 
 [project.urls]
 Homepage = "https://reliarobotics.com"
@@ -28,9 +31,10 @@ relia = "relia.cli:main"
 
 [project.optional-dependencies]
 # Heavy: torch + MuJoCo sims. CI installs it only for the sim job (.github/workflows/sim.yml); the core (stats, taxonomy, report) runs without it.
-sim = ["lerobot[evaluation,pusht,aloha,diffusion,smolvla,feetech,hardware,viz]==0.7.0"]  # the SO-101: motors, teleop, recording
+# lerobot 0.7.0 pins numpy<2.3, so the simulators stay on Python 3.12-3.13.
+sim = ["lerobot[evaluation,pusht,aloha,diffusion,smolvla,feetech,hardware,viz]==0.7.0; python_version < '3.14'"]  # the SO-101: motors, teleop, recording
 # LIBERO installs on Linux only (lerobot packaging); see docs/adr/001.
-libero = ["lerobot[evaluation,libero,smolvla,feetech,hardware,viz]==0.7.0"]
+libero = ["lerobot[evaluation,libero,smolvla,feetech,hardware,viz]==0.7.0; python_version < '3.14'"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "gymnasium>=1.0"]  # gymnasium: wrapper tests run in CI too
