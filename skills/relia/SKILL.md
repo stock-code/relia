@@ -18,6 +18,7 @@ as the difference is clear. Install it with `pip install relia-robotics` (Python
 | Comparing two datasets of one task | `relia check-demos <a> --compare <b> --json` | as above |
 | Before an eval with lerobot-eval | `relia check-eval "<lerobot-eval command>" --strict --json` | 0 nothing found, 1 a known trap (only with `--strict`), 2 bad input |
 | Before a real-arm session | `relia check-robot`, `relia check-calibration`, `relia check-view <dataset> --capture 0` | 0 pass, 1 a warning (check-view: 2 bad input or no sim extra) |
+| Every session, automatically | `relia guard --calibration <json> --ref-image ref.png --capture 0 -- <your command>` (also `--policy`, `--eval-cmd`; `--force` overrides; no command: a gate; `--json` when nothing starts) | the command's own code when it starts; 1 a check blocked it; 2 bad input |
 | Rows from elsewhere (lerobot-eval, inspect-robots, a CSV) | `relia import <path> --name <run> --out <dir>` | 0, 2 bad input |
 | Is B better than A (rows exist) | `relia compare <a rows> <b rows> --json` | 0 verdict printed, 2 no shared cell or bad input |
 | Several checkpoints, same seeds | `relia pick`, `relia rank --json` | 0, 2 bad input |
