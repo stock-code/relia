@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -58,12 +59,23 @@ def cmd_report(args) -> int:
     published = {}
     for item in args.published:
         name, _, value = item.partition("=")
-        published[name] = float(value)
+        try:
+            rate = float(value)
+        except ValueError:
+            rate = -1.0
+        if not name or not 0 <= rate <= 1:
+            print(f"relia: --published takes name=rate with a rate from 0 to 1, got {item!r}",
+                  file=sys.stderr)  # fmt: skip
+            return 2
+        published[name] = rate
     files = [Path(r) for r in args.runs]
     try:
         runs, _ = load_runs(files, args.combine)
     except ValueError as e:
         print(f"relia: {e}", file=sys.stderr)
+        return 2
+    if not runs:
+        print(f"relia: no rows in {', '.join(map(str, files))}", file=sys.stderr)
         return 2
     names = Counter((eps[0].run, eps[0].task) for eps in runs.values())
     split = sorted(run for (run, _), n in names.items() if n > 1)
@@ -204,9 +216,12 @@ def cmd_compare(args) -> int:
     try:
         a, b = store.read(Path(args.a)), store.read(Path(args.b))
     except (OSError, ValueError) as e:
-        if not args.json:
-            raise
-        return _json_error(f"can't read rows: {e}")
+        msg = f"can't read rows: {e}"
+        return _json_error(msg) if args.json else _input_error(msg)
+    empty = [f for f, rows in ((args.a, a), (args.b, b)) if not rows]
+    if empty:
+        msg = f"no rows in {', '.join(empty)}"
+        return _json_error(msg) if args.json else _input_error(msg)
     from relia.demo import notices
 
     notes = notices([a, b])
@@ -758,6 +773,29 @@ def cmd_gate(args) -> int:
         return 2
 
 
+def _input_error(msg: str) -> int:
+    """Bad input: one line on stderr, exit 2 (never 1: that's a verdict)."""
+    print(f"relia: {msg}", file=sys.stderr)
+    return 2
+
+
+# Optional extras: a missing one is an install step, not a crash.
+SIM_MODULES = {
+    "lerobot", "torch", "torchvision", "mujoco", "gymnasium", "gym_aloha", "gym_pusht",
+    "cv2", "PIL", "av", "datasets", "huggingface_hub", "feetech_servo_sdk", "scservo_sdk",
+}  # fmt: skip
+
+
+def _missing_extra(name: str) -> str:
+    msg = (
+        f"this command needs the simulator extra ({name} is not installed): "
+        'pip install "relia-robotics[sim]", or uv sync --extra sim from a checkout'
+    )
+    if sys.version_info >= (3, 14):
+        msg += "; the simulators need Python 3.12 or 3.13 (lerobot 0.7.0 pins numpy below 2.3)"
+    return msg
+
+
 def _json_error(msg: str) -> int:
     """--json: bad input or a crash, as JSON on stdout with exit 2 (never 1: that's a verdict)."""
     import json
@@ -771,6 +809,8 @@ def _gate(args) -> int:
     from relia.setup import differences
 
     sides = _gate_sides(args)
+    if not 0 < args.alpha < 1:
+        sides = f"--alpha is a false-fail rate between 0 and 1, got {args.alpha:g}"
     if isinstance(sides, str):
         if args.json:
             return _json_error(sides)
@@ -1224,9 +1264,7 @@ def cmd_check_demos(args) -> int:
     try:
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
     except ImportError:
-        return bad_input(
-            "check-demos reads LeRobot datasets: install lerobot with uv sync --extra sim"
-        )
+        return bad_input("check-demos reads LeRobot datasets: " + _missing_extra("lerobot"))
 
     from relia.demos import EPISODES_NOTE, changes, compare, joint_table, range_shifts, to_dict
 
@@ -1368,7 +1406,7 @@ def cmd_check_view(args) -> int:
         print(exc.code if exc.code.startswith("relia: ") else f"relia: {exc.code}", file=sys.stderr)
         return 2
     except ModuleNotFoundError as exc:
-        print(f"relia: check-view needs {exc.name} (uv sync --extra sim)", file=sys.stderr)
+        print(f"relia: check-view: {_missing_extra(exc.name or 'lerobot')}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as exc:
         print(f"relia: check-view could not read its input: {exc}", file=sys.stderr)
@@ -2134,8 +2172,28 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    out = Path(args.out) if isinstance(getattr(args, "out", None), str) else None
+    had_out = out is not None and out.exists()
+    from relia.store import BadRows
+
     try:
-        return args.fn(args)
+        try:
+            return args.fn(args)
+        except ModuleNotFoundError as e:
+            import importlib.util
+
+            root = (e.name or "").split(".")[0]
+            if root not in SIM_MODULES or importlib.util.find_spec(root) is not None:
+                raise  # installed but missing a part: a version problem, show the trace
+            if out is not None and not had_out and out.is_dir() and not any(out.iterdir()):
+                out.rmdir()  # made before the import failed: leave nothing behind
+            msg = _missing_extra(e.name or "a simulator package")
+            return _json_error(msg) if getattr(args, "json", False) else _input_error(msg)
+        except (OSError, BadRows) as e:  # a missing file or a bad rows file: one line, no trace
+            if os.environ.get("RELIA_DEBUG"):
+                raise
+            msg = f"{args.cmd}: {e}"
+            return _json_error(msg) if getattr(args, "json", False) else _input_error(msg)
     except Exception as e:  # a crash is never exit 1, which scripts read as a measured result
         import traceback
 
