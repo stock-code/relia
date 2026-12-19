@@ -8,13 +8,13 @@ import os
 import sys
 from pathlib import Path
 
-from relia.axes import ENVS
-from relia.calibration import check_file as _calibration_check
-from relia.camera import grab_frame_or_exit as _grab_frame_or_exit
-from relia.camera import measure_view as _measure_view
-from relia.camera import parse_cameras as _cameras
-from relia.guard import run_checks as _guard_checks
-from relia.robot_check import report_policies as _robot_checks
+from relia.checks.calibration import check_file as _calibration_check
+from relia.checks.camera import grab_frame_or_exit as _grab_frame_or_exit
+from relia.checks.camera import measure_view as _measure_view
+from relia.checks.camera import parse_cameras as _cameras
+from relia.checks.guard import run_checks as _guard_checks
+from relia.checks.robot_check import report_policies as _robot_checks
+from relia.core.axes import ENVS
 
 DEFAULT_SEVERITIES = (0.25, 0.5, 1.0)
 
@@ -26,14 +26,14 @@ def _cells(axes: list[str], severities: list[float]) -> list[tuple[str, float]]:
 
 
 def cmd_run(args) -> int:
-    from relia import store
-    from relia.axes import AXES
-    from relia.run import load, run_cell
+    from relia.core import store
+    from relia.core.axes import AXES
+    from relia.sim.run import load, run_cell
 
     out = Path(args.out)
     (out / "clips").mkdir(parents=True, exist_ok=True)
     rows = out / "episodes.jsonl"
-    from relia.axes import axis_name
+    from relia.core.axes import axis_name
 
     try:  # each item one axis or several joined by "+"
         axes = (
@@ -50,7 +50,7 @@ def cmd_run(args) -> int:
         if not seeds:
             continue
         store.append(rows, run_cell(m, axis, sev, seeds, out, args.name, args.batch, args.clips))
-    from relia.report import summary_text
+    from relia.core.report import summary_text
 
     print(f"rows -> {rows}")
     print(summary_text([rows]))
@@ -60,7 +60,7 @@ def cmd_run(args) -> int:
 def cmd_report(args) -> int:
     from collections import Counter
 
-    from relia.report import load_runs, markdown_card, write_report
+    from relia.core.report import load_runs, markdown_card, write_report
 
     published = {}
     for item in args.published:
@@ -110,9 +110,9 @@ def cmd_report(args) -> int:
 
 
 def cmd_demo(args) -> int:
-    from relia.demo import write_demo
-    from relia.gate import gate
-    from relia.report import summary_text, write_report
+    from relia.core.demo import write_demo
+    from relia.core.gate import gate
+    from relia.core.report import summary_text, write_report
 
     out = Path(args.out)
     if any((out / n / "episodes.jsonl").exists() for n in ("current", "candidate")):
@@ -120,7 +120,7 @@ def cmd_demo(args) -> int:
         return 2
     a, b = write_demo(out)
     print(summary_text([a, b]))  # it opens with the made-up-data notice
-    from relia import store
+    from relia.core import store
 
     alpha = 0.05
     r = gate(store.read(a), store.read(b), alpha=alpha)
@@ -155,8 +155,8 @@ def _compare_json(a, b, args, oa, ob, paired, clusters, v, notes) -> int:
     """compare --json: the verdict and the numbers behind it, as the text prints them."""
     import json
 
-    from relia.setup import differences
-    from relia.stats import wilson
+    from relia.core.setup import differences
+    from relia.core.stats import wilson
 
     print(json.dumps({
         "run_a": a[0].run, "run_b": b[0].run, "axis": args.axis, "severity": args.severity,
@@ -175,7 +175,7 @@ def _compare_json(a, b, args, oa, ob, paired, clusters, v, notes) -> int:
 def _sim_to_real(a, b, oa, ob, paired: bool) -> dict | None:
     """A paired sim run against an arm run: per placement, where it succeeded. None otherwise
     (made-up rows, a fake-robot rehearsal, or runs that mix places)."""
-    from relia.demo import is_synthetic
+    from relia.core.demo import is_synthetic
 
     envs_a, envs_b = {e.env for e in a}, {e.env for e in b}
     if not paired or envs_a | envs_b != {"sim", "real"} or len(envs_a) != 1:
@@ -190,7 +190,7 @@ def _sim_to_real(a, b, oa, ob, paired: bool) -> dict | None:
 
 def _pairing_note(a, b, axis, severity, paired: bool, n: int, clusters=None) -> str:
     """How compare matched the two runs' episodes, so a reader knows what the interval is."""
-    from relia import store
+    from relia.core import store
 
     key = store.cell_key(axis, severity)
     sa = {e.slot for e in a if e.cell == key}
@@ -219,10 +219,10 @@ def _gate_head(r, candidate: str, current: str, alpha: float) -> str:
 
 
 def cmd_compare(args) -> int:
-    from relia import store
-    from relia.report import paired_outcomes, paired_starts
-    from relia.setup import differences
-    from relia.stats import compare, sequential_paired
+    from relia.core import store
+    from relia.core.report import paired_outcomes, paired_starts
+    from relia.core.setup import differences
+    from relia.core.stats import compare, sequential_paired
 
     if args.by_task and args.sequential:
         msg = "--by-task and --sequential are separate views: pick one"
@@ -236,13 +236,13 @@ def cmd_compare(args) -> int:
     if empty:
         msg = f"no rows in {', '.join(empty)}"
         return _json_error(msg) if args.json else _input_error(msg)
-    from relia.demo import notices
+    from relia.core.demo import notices
 
     notes = notices([a, b])
     for note in [] if args.json else notes:
         print(note)
     if args.by_task:
-        from relia.report import per_task_verdicts
+        from relia.core.report import per_task_verdicts
 
         rows = per_task_verdicts(a, b)
         an, bn = a[0].run, b[0].run
@@ -291,7 +291,7 @@ def cmd_compare(args) -> int:
     if args.sequential:
         # Pair on the seeds both runs share, in seed order: the order a live run would add them.
         key = store.cell_key(args.axis, args.severity)
-        from relia.report import seed_order_pairs
+        from relia.core.report import seed_order_pairs
 
         sa, sb, total = seed_order_pairs(
             [e for e in a if e.cell == key], [e for e in b if e.cell == key]
@@ -300,7 +300,7 @@ def cmd_compare(args) -> int:
             msg = "--sequential needs runs that share seeds in this cell"
             return _json_error(msg) if args.json else _input_error(msg)
         v = sequential_paired(sa, sb, names=names)
-        from relia.report import repeat_note
+        from relia.core.report import repeat_note
 
         note = repeat_note(len(sa), total) if len(sa) < total else None
         if args.json:
@@ -339,8 +339,8 @@ def cmd_race_eval(args) -> int:
     import json
     import shlex
 
-    from relia.race import race
-    from relia.race_eval import eval_runner
+    from relia.races.race import race
+    from relia.races.race_eval import eval_runner
 
     out = Path(args.out)
     if _holds_rows(out, (args.name_a, args.name_b)):
@@ -353,7 +353,7 @@ def cmd_race_eval(args) -> int:
     except ValueError as exc:
         print(f"Not started: {exc}")
         return 2
-    from relia import preflight
+    from relia.checks import preflight
 
     found = False
     for cmd, name in ((args.a, args.name_a), (args.b, args.name_b)):
@@ -399,9 +399,9 @@ def cmd_race_eval(args) -> int:
 
 
 def cmd_drift(args) -> int:
-    from relia import drift, store
-    from relia.demo import notices
-    from relia.stats import wilson
+    from relia.core import drift, store
+    from relia.core.demo import notices
+    from relia.core.stats import wilson
 
     def bad(msg: str) -> int:  # never exit 1: that is an alarm
         if args.json:
@@ -525,8 +525,8 @@ def cmd_check_pose(args) -> int:
     import numpy as np
     from PIL import Image
 
-    from relia import pose
-    from relia.so101_sim import SO101Sim
+    from relia.sim import pose
+    from relia.sim.so101_sim import SO101Sim
 
     sim = SO101Sim(size=(60, 80))
     steps = pose.poses(args.step)
@@ -590,7 +590,7 @@ def cmd_check_eval(args) -> int:
     import json
     import shlex
 
-    from relia.preflight import load_config, parse, preflight
+    from relia.checks.preflight import load_config, parse, preflight
 
     def bad(msg: str) -> int:
         if args.json:
@@ -636,14 +636,14 @@ def cmd_check_eval(args) -> int:
 
 
 def cmd_import(args) -> int:
-    from relia import store
-    from relia.importer import import_eval
+    from relia.core import store
+    from relia.core.importer import import_eval
 
     out = Path(args.out) / "episodes.jsonl"
     if out.exists() and not args.append:
         print(f"{out} already has rows; pick a new --out, or --append another chunk")
         return 2
-    from relia.importer import import_inspect_robots, is_inspect_robots_log
+    from relia.core.importer import import_inspect_robots, is_inspect_robots_log
 
     if Path(args.path).suffix.lower() == ".csv":
         source = "csv"
@@ -656,7 +656,7 @@ def cmd_import(args) -> int:
         return 2
     try:
         if source == "csv":
-            from relia.importer import import_csv
+            from relia.core.importer import import_csv
 
             eps = import_csv(
                 Path(args.path),
@@ -728,8 +728,8 @@ def cmd_import(args) -> int:
 
 
 def cmd_relabel(args) -> int:
-    from relia import store
-    from relia.taxonomy import classify, rule_task
+    from relia.core import store
+    from relia.core.taxonomy import classify, rule_task
 
     for run in args.runs:
         path = Path(run)
@@ -747,9 +747,9 @@ def cmd_relabel(args) -> int:
 
 
 def cmd_rank(args) -> int:
-    from relia import store
-    from relia.demo import notices
-    from relia.rank import from_csv, from_episodes, rank
+    from relia.core import store
+    from relia.core.demo import notices
+    from relia.core.rank import from_csv, from_episodes, rank
 
     def bad(msg: str) -> int:
         if args.json:
@@ -864,8 +864,8 @@ def _json_error(msg: str) -> int:
 
 
 def _gate(args) -> int:
-    from relia.gate import gate
-    from relia.setup import differences
+    from relia.core.gate import gate
+    from relia.core.setup import differences
 
     sides = _gate_sides(args)
     if not 0 < args.alpha < 1:
@@ -882,7 +882,7 @@ def _gate(args) -> int:
             return _json_error(r.lines[0])
         print(f"relia: {r.lines[0]}", file=sys.stderr)
         return 2
-    from relia.demo import notices
+    from relia.core.demo import notices
 
     if args.json:
         return _gate_json(r, main_eps, cand, args.alpha, notices([main_eps, cand]))
@@ -904,7 +904,7 @@ def _gate(args) -> int:
 def _gate_json(r, main_eps, cand, alpha: float, notes: list[str]) -> int:
     import json
 
-    from relia.setup import differences
+    from relia.core.setup import differences
 
     unrecorded = [e[0].run for e in (main_eps, cand) if any(not x.setup for x in e)]
     rc = 0 if r.ok else 1
@@ -922,7 +922,7 @@ def _gate_json(r, main_eps, cand, alpha: float, notes: list[str]) -> int:
 def _gate_sides(args):
     """Each side's rows, or why they can't be gated. Two paths, or `--main`/`--candidate` with one
     file per stress cell: each side's files must hold one run, and no cell and seed twice."""
-    from relia.report import load_runs
+    from relia.core.report import load_runs
 
     flags = args.main_files or args.candidate_files
     if flags and (args.main or args.candidate):
@@ -963,7 +963,7 @@ def _gate_sides(args):
 def cmd_race_real(args) -> int:
     import random
 
-    from relia import real
+    from relia.races import real
 
     w, h = (float(v) for v in args.workspace.lower().split("x"))
     y0, y1 = (float(v) for v in args.yaw.split("-"))
@@ -995,7 +995,7 @@ def cmd_race_real(args) -> int:
             else real.TerminalOperator(args.operator, args.task, args.max)
         )
     out = Path(args.out)
-    from relia import setup
+    from relia.core import setup
 
     device = "none" if args.robot == "fake" else setup.pick_device(args.device)
     made_by = setup.collect(device, 1, args.instruction) | {"robot": args.robot}
@@ -1028,7 +1028,7 @@ def cmd_race_real(args) -> int:
 def _lerobot_robot(args):
     """A lerobot robot driven by relia: lerobot's SimRobot (the simulator reports success) or a
     real SO-101 follower on a serial port (a person marks success)."""
-    from relia.lerobot_robot import LerobotRobot
+    from relia.robot.lerobot_robot import LerobotRobot
 
     if args.robot == "so101" and not args.port:
         raise SystemExit("relia: --robot so101 needs --port (find it with lerobot-find-port)")
@@ -1039,7 +1039,7 @@ def _lerobot_robot(args):
     ):
         raise SystemExit("relia: fix the above before the arm moves, or pass --force")
     if args.robot == "so101-sim":
-        from relia.so101_sim import SO101Sim
+        from relia.sim.so101_sim import SO101Sim
 
         w, h = (int(v) for v in args.sim_size.lower().split("x"))
         sim = SO101Sim(fps=args.fps, max_s=args.max_s, size=(h, w))
@@ -1082,7 +1082,7 @@ def _axis_spec(spec: str) -> str:
     """--axis: one stress axis or several joined by "+", stored under one name."""
     import argparse
 
-    from relia.axes import axis_name
+    from relia.core.axes import axis_name
 
     try:
         return axis_name(spec)
@@ -1095,7 +1095,7 @@ def _compare_axis(spec: str) -> str:
     (imported CSV rows keep their own axis names, e.g. lighting)."""
     import argparse
 
-    from relia.axes import axis_name
+    from relia.core.axes import axis_name
 
     spec = spec.strip()
     if not spec:
@@ -1107,8 +1107,8 @@ def _compare_axis(spec: str) -> str:
 
 
 def cmd_pick(args) -> int:
-    from relia.pick import clean_only_note, pick
-    from relia.run import load, run_cell
+    from relia.races.pick import clean_only_note, pick
+    from relia.sim.run import load, run_cell
 
     if args.axis == "baseline":
         args.severity = 0.0  # baseline rows are one cell, whatever --severity says
@@ -1151,11 +1151,12 @@ def cmd_pick(args) -> int:
 def _so101_sim_runners(args, names):
     """Checkpoints on the simulated SO-101, on race-real's placement schedule for `--seed`, so
     a checkpoint picked here is raced on the same placements later (and on the arm)."""
-    from relia import real, setup
-    from relia.clips import wanted
-    from relia.lerobot_robot import LerobotRobot
-    from relia.perturb import StressedRobot
-    from relia.so101_sim import SO101Sim
+    from relia.core import setup
+    from relia.races import real
+    from relia.robot.lerobot_robot import LerobotRobot
+    from relia.sim.clips import wanted
+    from relia.sim.perturb import StressedRobot
+    from relia.sim.so101_sim import SO101Sim
 
     w, h = (int(v) for v in args.sim_size.lower().split("x"))
     sim = StressedRobot(SO101Sim(max_s=args.max_s, size=(h, w)), args.axis, args.severity)
@@ -1189,9 +1190,11 @@ def _so101_sim_runners(args, names):
 
 
 def cmd_replay_scripted(args) -> int:
-    from relia import pose, real, setup
-    from relia.scripted import Replay, replay
-    from relia.so101_sim import SO101Sim
+    from relia.core import setup
+    from relia.races import real
+    from relia.sim import pose
+    from relia.sim.scripted import Replay, replay
+    from relia.sim.so101_sim import SO101Sim
 
     sim = SO101Sim(fps=args.fps, max_s=args.max_s, size=(60, 80))  # plans only; nothing renders
     robot, rest = None, None
@@ -1305,7 +1308,7 @@ def _checked_demos(LeRobotDataset, args):
     """The dataset's camera key and its demo check."""
     import numpy as np
 
-    from relia.demos import Demo, action_names, check
+    from relia.checks.demos import Demo, action_names, check
 
     ds = _open_dataset(LeRobotDataset, args)
     key = _camera_key(ds, args.camera)
@@ -1322,7 +1325,7 @@ def _check_demo_stats(args, bad_input) -> int:
     """--stats-only: meta/info.json and meta/stats.json only; no lerobot, no torch."""
     import json
 
-    from relia import dataset_stats
+    from relia.checks import dataset_stats
 
     if args.compare:
         return bad_input("--stats-only checks one dataset; drop --compare")
@@ -1374,7 +1377,14 @@ def cmd_check_demos(args) -> int:
             "dataset's metadata (near-zero std, missing stats)"
         )
 
-    from relia.demos import EPISODES_NOTE, changes, compare, joint_table, range_shifts, to_dict
+    from relia.checks.demos import (
+        EPISODES_NOTE,
+        changes,
+        compare,
+        joint_table,
+        range_shifts,
+        to_dict,
+    )
 
     def checked(a):  # with --json, whatever a library prints goes to stderr, not into the JSON
         with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
@@ -1428,7 +1438,7 @@ def _reference_view(ds, key: str, episodes: int):
     and those first frames (to tell whether a live view is the same scene at all)."""
     import numpy as np
 
-    from relia.view_check import reference_frame
+    from relia.checks.view_check import reference_frame
 
     n = min(episodes, ds.meta.total_episodes)
     frames = []
@@ -1495,8 +1505,8 @@ def _demo_bounds(args, demos: str) -> dict[str, tuple[float, float]]:
     import numpy as np
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from relia.demos import action_names
-    from relia.envelope import bounds
+    from relia.checks.demos import action_names
+    from relia.core.envelope import bounds
 
     ds = _open_dataset(LeRobotDataset, argparse.Namespace(root=demos, repo_id=args.demos_repo_id))
     actions = np.asarray(ds.hf_dataset["action"], dtype=np.float32)
@@ -1528,8 +1538,8 @@ def _demo_starts(args, demos: str) -> dict[str, tuple[float, float]] | None:
     import numpy as np
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-    from relia.demos import action_names
-    from relia.envelope import start_bounds
+    from relia.checks.demos import action_names
+    from relia.core.envelope import start_bounds
 
     ds = _open_dataset(LeRobotDataset, argparse.Namespace(root=demos, repo_id=args.demos_repo_id))
     if "observation.state" not in ds.meta.features or not ds.meta.total_episodes:
@@ -1594,9 +1604,9 @@ def _demo_tasks(args, demos: str) -> list[str]:
 def _prompt_preflight(args) -> bool:
     """race-real --robot so101 --demos: each language-conditioned checkpoint's prompt against
     the task strings of the dataset it was trained on. True when nothing differs."""
-    from relia import preflight
-    from relia.check import LANGUAGE_POLICIES
-    from relia.robot_check import check_task_prompt
+    from relia.checks import preflight
+    from relia.checks.robot_check import check_task_prompt
+    from relia.core.check import LANGUAGE_POLICIES
 
     prompt = args.instruction or args.task
     ok = True
@@ -1622,7 +1632,7 @@ def _prompt_preflight(args) -> bool:
 
 
 def cmd_sim_demos(args) -> int:
-    from relia.so101_demo import record_dataset
+    from relia.sim.so101_demo import record_dataset
 
     w, h = (int(v) for v in args.size.lower().split("x"))
     kept, tried, other = record_dataset(
@@ -1638,8 +1648,8 @@ def cmd_sim_demos(args) -> int:
 
 
 def cmd_race(args) -> int:
-    from relia.race import race
-    from relia.run import load, run_cell
+    from relia.races.race import race
+    from relia.sim.run import load, run_cell
 
     out = Path(args.out)
     names = (args.name_a, args.name_b)
@@ -1667,9 +1677,9 @@ def cmd_race(args) -> int:
 def cmd_verify(args) -> int:
     import tempfile
 
-    from relia import setup, store
-    from relia.run import load, run_cell
-    from relia.verify import verify
+    from relia.core import setup, store
+    from relia.races.verify import verify
+    from relia.sim.run import load, run_cell
 
     eps = store.read(Path(args.rows))
     first = eps[0]
@@ -1679,7 +1689,7 @@ def cmd_verify(args) -> int:
         return 2
     if (first.setup or {}).get("robot") == "so101-sim":
         return _verify_so101_sim(args, eps)
-    from relia.axes import ENVS
+    from relia.core.axes import ENVS
 
     if first.env not in ENVS:  # before loading anything: an old so101-sim row has env "sim"
         why = (
@@ -1717,13 +1727,14 @@ def _verify_so101_sim(args, eps) -> int:
     their stored placements, with the camera size and time limit they were made with."""
     from dataclasses import replace
 
-    from relia import real, setup
-    from relia.lerobot_robot import LerobotRobot
-    from relia.so101_sim import SO101Sim
-    from relia.verify import verify
+    from relia.core import setup
+    from relia.races import real
+    from relia.races.verify import verify
+    from relia.robot.lerobot_robot import LerobotRobot
+    from relia.sim.so101_sim import SO101Sim
 
     made = eps[0].setup or {}
-    from relia import scripted
+    from relia.sim import scripted
 
     if {e.policy for e in eps} == {scripted.NAME}:
         return _verify_scripted(args, eps, made)
@@ -1738,7 +1749,7 @@ def _verify_so101_sim(args, eps) -> int:
     cells = sorted({e.cell for e in eps})
     if len(cells) > 1:
         raise SystemExit(f"relia: these rows mix stress cells {cells}; verify one at a time")
-    from relia.perturb import StressedRobot
+    from relia.sim.perturb import StressedRobot
 
     by_pair = made.get("stress_seed") == "pair"  # older rows drew stress per placement
     sim = StressedRobot(SO101Sim(fps=fps, max_s=max_s, size=(h, w)), *cells[0], by_pair=by_pair)
@@ -1763,10 +1774,11 @@ def _verify_so101_sim(args, eps) -> int:
 def _verify_scripted(args, eps, made) -> int:
     """Rows from `relia replay-scripted --robot so101-sim`: no checkpoint, so rerun the scripted
     plan on each stored placement and let the simulator judge it again."""
-    from relia import real, setup
-    from relia.scripted import Replay
-    from relia.so101_sim import SO101Sim
-    from relia.verify import verify
+    from relia.core import setup
+    from relia.races import real
+    from relia.races.verify import verify
+    from relia.sim.scripted import Replay
+    from relia.sim.so101_sim import SO101Sim
 
     fps, max_s = made.get("fps", args.fps), made.get("max_s", args.max_s)
     sim = SO101Sim(fps=fps, max_s=max_s, size=(60, 80))  # plans only; nothing renders
@@ -1783,9 +1795,9 @@ def cmd_check(args) -> int:
     import tempfile
     import time
 
-    from relia.axes import AXES
-    from relia.check import advice, estimate
-    from relia.run import load, run_cell
+    from relia.core.axes import AXES
+    from relia.core.check import advice, estimate
+    from relia.sim.run import load, run_cell
 
     m = load(args.policy, args.env, args.task, args.device)
     m.instruction = args.instruction
@@ -1811,7 +1823,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_review(args) -> int:
-    from relia import review
+    from relia.core import review
 
     run_dir = review.run_dir_of(args.run)
     srv = review.make_server(run_dir, port=args.port, per_label=args.per_label)
@@ -2252,7 +2264,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     out = Path(args.out) if isinstance(getattr(args, "out", None), str) else None
     had_out = out is not None and out.exists()
-    from relia.store import BadRows
+    from relia.core.store import BadRows
 
     try:
         try:

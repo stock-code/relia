@@ -5,8 +5,8 @@ import random
 
 from test_report import ep
 
-from relia import store
-from relia.pick import pick
+from relia.core import store
+from relia.races.pick import pick
 
 
 def runner(name, p, rng, calls=None):
@@ -54,7 +54,7 @@ def test_replayed_starting_states_stop_the_counting():
 
 
 def test_a_clean_pick_says_it_was_only_checked_clean_and_what_to_race_next():
-    from relia.pick import clean_only_note
+    from relia.races.pick import clean_only_note
 
     note = clean_only_note("baseline", ["diff_30k", "teach_40k"])
     assert "without stress" in note

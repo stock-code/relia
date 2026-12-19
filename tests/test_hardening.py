@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from test_review import failures
 
-from relia import preflight, so101_sim
-from relia.review import MAX_BODY, make_server
+from relia.checks import preflight
+from relia.core.review import MAX_BODY, make_server
+from relia.sim import so101_sim
 
 ROOT = Path(__file__).resolve().parent.parent
 

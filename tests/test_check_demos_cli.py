@@ -316,7 +316,7 @@ def test_demo_bounds_are_the_training_datasets_joint_ranges(monkeypatch):
 
 
 def test_check_demos_compare_says_the_episode_note_once(monkeypatch, capsys):
-    from relia.demos import EPISODES_NOTE, Checked, JointCheck
+    from relia.checks.demos import EPISODES_NOTE, Checked, JointCheck
 
     def flagged(*_):
         jc = JointCheck("a.pos", 0.3, 120.0, (0, 1), (2, 5, 7))
@@ -376,7 +376,8 @@ def test_rows_say_which_demos_each_side_was_measured_against(monkeypatch, tmp_pa
     import random
 
     import relia.cli
-    from relia import real, store
+    from relia.core import store
+    from relia.races import real
 
     robot = real.FakeRobot({"x": 0.5, "y": 0.5}, random.Random(0))
     monkeypatch.setattr(relia.cli, "_lerobot_robot", lambda args: robot)

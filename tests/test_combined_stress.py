@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 from test_robot_stress import PLACE, FakeBot
 
-from relia.axes import axis_name, parse_axes
-from relia.perturb import StressedRobot
+from relia.core.axes import axis_name, parse_axes
+from relia.sim.perturb import StressedRobot
 
 
 def test_specs_parse_to_known_axes_in_one_fixed_order():
@@ -91,7 +91,7 @@ def test_the_cli_takes_a_combined_axis_and_stores_it_under_one_name(monkeypatch)
 
 
 def test_axis_description_and_label_join_the_parts():
-    from relia.axes import AXES, axis_description, axis_label
+    from relia.core.axes import AXES, axis_description, axis_label
 
     assert axis_description("camera_shift+brightness") == (
         f"{AXES['brightness'].what} + {AXES['camera_shift'].what}"

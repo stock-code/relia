@@ -5,7 +5,7 @@ import pytest
 
 gym = pytest.importorskip("gymnasium")
 
-from relia.perturb import AXES, Contact, Perturb  # noqa: E402
+from relia.sim.perturb import AXES, Contact, Perturb  # noqa: E402
 
 
 class Toy(gym.Env):
@@ -91,7 +91,7 @@ class FakeLocalVectorEnv:
 def test_instruction_reaches_built_and_lazily_built_envs():
     # The ALOHA env reports its gym id ("AlohaTransferCube-v0") as the language instruction;
     # a VLA trained on a sentence then gets a meaningless prompt (SmolVLA: 0/10, never touched).
-    from relia.perturb import set_instruction, wrap_vector_env
+    from relia.sim.perturb import set_instruction, wrap_vector_env
 
     v = FakeLocalVectorEnv()
     wrap_vector_env(v, "brightness", 0.5, "aloha")
@@ -105,7 +105,7 @@ def test_instruction_reaches_built_and_lazily_built_envs():
 
 
 def test_stress_params_still_recorded_under_an_instruction():
-    from relia.perturb import episode_params, set_instruction, wrap_vector_env
+    from relia.sim.perturb import episode_params, set_instruction, wrap_vector_env
 
     v = FakeLocalVectorEnv()
     wrap_vector_env(v, "noise", 1.0, "aloha")
@@ -120,7 +120,7 @@ def test_unknown_env_fails_fast():
 
 
 def test_object_shift_offset_is_seeded_and_bounded():
-    from relia.perturb import shift_offset
+    from relia.sim.perturb import shift_offset
 
     a, b = shift_offset(1000, 1.0), shift_offset(1000, 1.0)
     assert (a == b).all()  # same seed, same offset for every policy
@@ -132,7 +132,7 @@ def test_object_shift_offset_is_seeded_and_bounded():
 
 def test_contact_trace_is_recorded_per_step_and_survives_other_wrappers():
     """The reward only sees one finger; relia records contact with any robot part itself."""
-    from relia.perturb import contact_traces, set_instruction, watch_contact, wrap_vector_env
+    from relia.sim.perturb import contact_traces, set_instruction, watch_contact, wrap_vector_env
 
     pattern = iter([False, True, True, False])
     v = FakeLocalVectorEnv()
@@ -166,7 +166,7 @@ def test_contact_and_stress_wrappers_keep_the_instruction_visible():
     # Found overnight 2026-11-16: the contact wrapper (outermost) hid the instruction from
     # lerobot, which then sent SmolVLA an empty prompt; it never touched the cube in 50 of 50
     # episodes, and rows stopped reproducing. Without the wrapper all 20 checked seeds matched.
-    from relia.perturb import set_instruction, watch_contact, wrap_vector_env
+    from relia.sim.perturb import set_instruction, watch_contact, wrap_vector_env
 
     v = FakeLocalVectorEnv()
     v._env_fns, v._envs = [Described, Described], [Described()]
@@ -183,7 +183,7 @@ def test_contact_and_stress_wrappers_keep_the_instruction_visible():
 def test_a_run_refuses_to_start_when_the_policy_would_not_see_its_instruction():
     # Guard: any future wrapper that hides the instruction fails loudly at the start of a run
     # instead of quietly sending a VLA an empty prompt.
-    from relia.perturb import check_instruction, set_instruction
+    from relia.sim.perturb import check_instruction, set_instruction
 
     v = FakeLocalVectorEnv()
     v._env_fns, v._envs = [Described, Described], [Described()]
@@ -246,7 +246,7 @@ class _PhysEnv:
 def test_robot_touching_needs_every_part_of_a_two_part_task():
     # Insertion needs the robot on the peg AND on the socket (any of its four walls); the reward
     # only checks one finger on each, so a palm on the socket read as "never grasped both parts".
-    from relia.perturb import robot_touching
+    from relia.sim.perturb import robot_touching
 
     both = (("red_peg",), ("socket-1", "socket-2"))
     env = _PhysEnv([("red_peg", "palm_r"), ("palm_l", "socket-2")])

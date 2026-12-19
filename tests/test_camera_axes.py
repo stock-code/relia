@@ -3,8 +3,8 @@ way a remounted camera would, on relia's seeded severity scale."""
 
 import numpy as np
 
-from relia.axes import AXES
-from relia.perturb import draw_params, perturb_image
+from relia.core.axes import AXES
+from relia.sim.perturb import draw_params, perturb_image
 
 
 def marker(h=96, w=128, dx=20, dy=0):

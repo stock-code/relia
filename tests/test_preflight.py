@@ -1,8 +1,8 @@
 """`relia check-eval`: catch the setup traps that fake a lerobot-eval number, before it runs.
 Each check comes from a public lerobot issue; configs mirror real Hub checkpoints."""
 
+from relia.checks.preflight import preflight
 from relia.cli import main
-from relia.preflight import preflight
 
 SMOLVLA_LIBERO = {  # lerobot/smolvla_libero config.json (2026-11)
     "type": "smolvla", "chunk_size": 50, "n_action_steps": 50,
@@ -249,7 +249,7 @@ def test_mixed_flag_styles_are_all_read():
 
 
 def test_a_flag_with_no_value_does_not_swallow_the_next_flag():
-    from relia.preflight import parse
+    from relia.checks.preflight import parse
 
     flags = parse(["lerobot-eval", "--policy.use_amp", "--env.type", "libero"])
     assert flags["env.type"] == "libero" and flags["policy.use_amp"] == ""
@@ -291,6 +291,6 @@ def test_the_instruction_hint_points_at_the_merged_flag():
 
 
 def test_a_rename_map_that_is_not_a_mapping_reads_as_empty():
-    from relia.preflight import _rename_map
+    from relia.checks.preflight import _rename_map
 
     assert _rename_map("5") == {} and _rename_map("true") == {}

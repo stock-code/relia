@@ -1,0 +1,91 @@
+"""CI gate: does a candidate policy clearly regress against the current one?
+
+A gate that fails at random gets switched off, so it fails only on clear evidence: the
+candidate is worse in some cell (shared axis and severity) by a 95% family-wise interval, which
+widens with the number of cells checked (Bonferroni). Cells it can't settle are listed, with the
+episodes that would settle them, but never fail the build.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from relia.core import store
+from relia.core.report import cell_name, cells, pair, shared_cells, starts
+from relia.core.stats import (
+    clustered_paired,
+    newcombe_diff,
+    newcombe_paired,
+    norm_ppf,
+    repeats,
+    scale_need,
+    signed_points,
+    trials_needed,
+    trials_needed_paired,
+)
+
+
+@dataclass
+class GateResult:
+    ok: bool
+    lines: list[str] = field(default_factory=list)
+    cells: list[dict] = field(default_factory=list)  # the lines as data, for `gate --json`
+
+
+def gate(
+    main: list[store.Episode], candidate: list[store.Episode], alpha: float = 0.05
+) -> GateResult:
+    cm, cc = cells(main), cells(candidate)
+    shared = shared_cells(cm, cc)
+    if not shared:
+        return GateResult(False, ["no shared cells: run both policies on the same axes"])
+    z = norm_ppf(1 - alpha / (2 * len(shared)))
+    ok, lines, cells_out = True, [], []
+    for axis, sev in shared:
+        a, b, paired = pair(cm[(axis, sev)], cc[(axis, sev)])
+        clusters = starts(cm[(axis, sev)], cc[(axis, sev)]) if paired else None
+        pa, pb = sum(a) / len(a), sum(b) / len(b)
+        deff = 1.0
+        if paired:  # shared seeds: use the pairing, as `compare` does
+            both = sum(x and y for x, y in zip(a, b, strict=True))
+            only_a = sum(x and not y for x, y in zip(a, b, strict=True))
+            only_b = sum(y and not x for x, y in zip(a, b, strict=True))
+            lo, hi = newcombe_paired(both, only_a, only_b, len(a) - both - only_a - only_b, z=z)
+            if repeats(clusters):  # repeated starting states: count them, not episodes
+                lo, hi, deff = clustered_paired(a, b, clusters, z=z)  # type: ignore[arg-type]
+        else:
+            lo, hi = newcombe_diff(sum(a), len(a), sum(b), len(b), z=z)
+        name = cell_name(axis, sev)
+        cell = {
+            "cell": name, "axis": axis, "severity": sev, "paired": paired,
+            "n_main": len(a), "n_candidate": len(b), "k_main": sum(a), "k_candidate": sum(b),
+            "rate_main": pa, "rate_candidate": pb, "diff_ci": [lo, hi], "episodes_needed": None,
+        }  # fmt: skip
+        cells_out.append(cell)
+        rates = f"{pa * 100:.0f}% -> {pb * 100:.0f}% (n={len(a)}/{len(b)})"
+        diff = f"change {signed_points(lo)} to {signed_points(hi)} points"
+        if hi < 0:
+            ok = False
+            cell["verdict"] = "regression"
+            lines.append(f"REGRESSION  {name}: {rates}, {diff}")
+        elif lo > 0:
+            cell["verdict"] = "better"
+            lines.append(f"better      {name}: {rates}, {diff}")
+        elif pb < pa:
+            need = (
+                trials_needed_paired(only_a / len(a), only_b / len(a))
+                if paired
+                else trials_needed(pa, pb)
+            )
+            need = scale_need(need, deff)  # repeated starting states carry less information
+            if deff == float("inf"):
+                more = "; one starting state: more starting states would settle it, not episodes"
+            else:
+                more = f"; ~{need} episodes each would settle it" if need else ""
+                cell["episodes_needed"] = need
+            cell["verdict"] = "unsettled"
+            lines.append(f"unsettled   {name}: {rates}, {diff}{more}")
+        else:
+            cell["verdict"] = "ok"
+            lines.append(f"ok          {name}: {rates}, {diff}")
+    return GateResult(ok, lines, cells_out)

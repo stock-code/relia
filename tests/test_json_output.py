@@ -3,9 +3,9 @@ for coding agents and CI scripts, with the exit codes kept."""
 
 import json
 
-from relia import store
 from relia.cli import main
-from relia.taxonomy import classify
+from relia.core import store
+from relia.core.taxonomy import classify
 
 
 def ep(run, seed, ok, axis="baseline", sev=0.0):
@@ -71,7 +71,7 @@ def test_gate_json_bad_input_is_an_error_with_exit_2(tmp_path, capsys):
 
 
 def test_made_up_rows_are_flagged_in_json(tmp_path, capsys):
-    from relia.demo import NOTICE, write_demo
+    from relia.core.demo import NOTICE, write_demo
 
     a, b = write_demo(tmp_path / "demo")
     _, d = run_json(capsys, ["compare", str(a), str(b), "--json"])

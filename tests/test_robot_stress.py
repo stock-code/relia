@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from relia import real
-from relia.perturb import AXES, StressedRobot
+from relia.races import real
+from relia.sim.perturb import AXES, StressedRobot
 
 PLACE = {"x_mm": 100.0, "y_mm": 120.0, "yaw_deg": 15.0}
 

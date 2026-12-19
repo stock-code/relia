@@ -6,8 +6,8 @@ import random
 
 import pytest
 
-from relia import stats, store
-from relia.real import (
+from relia.core import stats, store
+from relia.races.real import (
     AutoOperator,
     FakeRobot,
     RobotRun,
@@ -181,7 +181,7 @@ def test_the_fake_session_runs_from_the_command_line_and_compare_reads_it(tmp_pa
 def test_a_fake_robot_session_is_never_reported_as_a_real_result(tmp_path):
     # --robot fake draws outcomes at random to rehearse a session; its card must say so
     from relia.cli import main
-    from relia.report import markdown_card, sim_vs_arm, write_report
+    from relia.core.report import markdown_card, sim_vs_arm, write_report
 
     out = tmp_path / "cube"
     assert main(["race-real", "--a", "ckpt/old", "--b", "ckpt/new", "--name-a", "old",
@@ -205,7 +205,7 @@ def test_the_so101_robot_asks_for_its_serial_port_before_anything_moves(tmp_path
 
 
 def test_the_terminal_operator_tells_where_to_place_and_reads_y_n_r():
-    from relia.real import Pair, TerminalOperator
+    from relia.races.real import Pair, TerminalOperator
 
     replies = iter(["", "maybe", "Y", "", "r", "", "no"])
     said = []
@@ -231,7 +231,7 @@ def test_the_placement_sheet_is_drawn_in_real_millimetres(tmp_path, capsys):
     import re
 
     from relia.cli import main
-    from relia.real import sheet_html
+    from relia.races.real import sheet_html
 
     page = sheet_html(Workspace((0.0, 200.0), (0.0, 150.0), (0.0, 90.0)), "cube into bin")
     w, h = re.search(
@@ -263,7 +263,7 @@ def test_a_blind_session_never_shows_the_person_which_policy_ran(tmp_path, capsy
 
 
 def test_the_report_maps_where_on_the_table_each_policy_fails(tmp_path):
-    from relia.report import placement_regions, write_report
+    from relia.core.report import placement_regions, write_report
 
     sim(0.8, 0.5, 21, n=40, out=tmp_path)
     rows = store.read(tmp_path / "old")
@@ -276,7 +276,7 @@ def test_the_report_maps_where_on_the_table_each_policy_fails(tmp_path):
 
 
 def test_a_simulated_session_is_never_reported_as_real(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     class SimArm(FakeRobot):  # a simulator behind the robot interface reports env="sim"
         def run(self, policy, pair):
@@ -292,7 +292,7 @@ def test_a_simulated_session_is_never_reported_as_real(tmp_path):
 
 
 def test_the_report_says_why_race_real_failures_have_no_label(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     sim(0.5, 0.5, 8, n=30, out=tmp_path)
     page = write_report([tmp_path / "old", tmp_path / "new"], tmp_path / "r.html").read_text()
@@ -301,7 +301,7 @@ def test_the_report_says_why_race_real_failures_have_no_label(tmp_path):
 
 
 def test_the_card_says_once_why_race_real_failures_have_no_label(tmp_path):
-    from relia.report import markdown_card
+    from relia.core.report import markdown_card
 
     sim(0.5, 0.5, 8, n=30, out=tmp_path)
     md = markdown_card([tmp_path / "old", tmp_path / "new"])
@@ -311,7 +311,7 @@ def test_the_card_says_once_why_race_real_failures_have_no_label(tmp_path):
 
 def test_race_real_rows_record_their_setup(tmp_path):
     from relia.cli import main
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     out = tmp_path / "s"
     assert main(["race-real", "--a", "x", "--b", "y", "--task", "t", "--out", str(out),
@@ -323,7 +323,7 @@ def test_race_real_rows_record_their_setup(tmp_path):
 
 
 def _session(tmp_path, name, seed, env, p, n=40):
-    from relia import real
+    from relia.races import real
 
     class Arm(FakeRobot):
         def run(self, policy, pair):
@@ -372,7 +372,7 @@ def test_a_fake_robot_rehearsal_is_not_compared_as_the_arm(tmp_path, capsys):
 
 
 def test_the_report_maps_sim_against_arm_placement_by_placement(tmp_path):
-    from relia.report import sim_vs_arm, write_report
+    from relia.core.report import sim_vs_arm, write_report
 
     s = _session(tmp_path, "sim", 3, "sim", 0.8)
     r = _session(tmp_path, "arm", 3, "real", 0.4)
@@ -388,7 +388,7 @@ def test_the_report_maps_sim_against_arm_placement_by_placement(tmp_path):
 def test_rerun_replays_each_stored_row_on_its_own_placement():
     # `relia verify` on sim-robot rows: every row is rerun at its stored placement and order,
     # and the rerun row carries the outcome the simulator reports now.
-    from relia.real import Pair, RobotRun, rerun
+    from relia.races.real import Pair, RobotRun, rerun
 
     seen = []
 
@@ -414,8 +414,8 @@ def test_rerun_replays_each_stored_row_on_its_own_placement():
 
 
 def test_verify_flags_a_sim_row_whose_outcome_changed():
-    from relia.real import RobotRun, rerun
-    from relia.verify import verify
+    from relia.races.real import RobotRun, rerun
+    from relia.races.verify import verify
 
     class Sim:
         def run(self, policy, pair):
@@ -429,7 +429,7 @@ def test_verify_flags_a_sim_row_whose_outcome_changed():
 
 
 def _sim_row(run, i, placement, order, ok):
-    from relia import store
+    from relia.core import store
 
     return store.Episode(
         run=run, policy=f"ckpt/{run}", env="sim", task="pick up the box", seed=i, axis="baseline",
@@ -441,7 +441,7 @@ def _sim_row(run, i, placement, order, ok):
 
 
 def test_the_policy_seed_comes_from_what_the_rows_store():
-    from relia import real
+    from relia.races import real
 
     a = real.Pair(3, {"x_mm": 100.0, "y_mm": 120.0}, "ab")
     same = real.Pair(3, {"y_mm": 120.0, "x_mm": 100.0}, "ba")  # order of who goes first: no matter
@@ -451,7 +451,7 @@ def test_the_policy_seed_comes_from_what_the_rows_store():
 
 
 def test_verify_says_when_rows_predate_policy_seeding():
-    from relia import real
+    from relia.races import real
 
     assert real.seeding_note({}, identical=0, checked=3)  # old rows, mismatch: say why
     assert real.seeding_note({}, identical=3, checked=3) is None

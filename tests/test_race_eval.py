@@ -6,9 +6,9 @@ import sys
 
 import pytest
 
-from relia import store
 from relia.cli import main
-from relia.race_eval import eval_runner
+from relia.core import store
+from relia.races.race_eval import eval_runner
 
 FAKE = r"""
 import json, sys
@@ -32,7 +32,7 @@ out.mkdir(parents=True)
 @pytest.fixture(autouse=True)
 def no_hub(monkeypatch):
     """Keep tests off the network: the pre-flight check can't read the fake policy's config."""
-    from relia import preflight
+    from relia.checks import preflight
 
     def offline(path):
         raise OSError("offline in tests")
@@ -92,7 +92,7 @@ def test_cli_race_eval_stops_when_decided(tmp_path, fake, capsys):
 def test_race_eval_checks_both_commands_first(tmp_path, fake, capsys, monkeypatch):
     # Both sides of tonight's LIBERO race carried the 360 vs 256 px trap; a race should say so
     # before spending hours, and --strict should refuse to start.
-    from relia import preflight
+    from relia.checks import preflight
 
     cfg = {"type": "smolvla", "chunk_size": 50, "n_action_steps": 50,
            "input_features": {"observation.images.image": {"shape": [3, 256, 256]}}}  # fmt: skip
@@ -129,7 +129,7 @@ def test_a_libero_race_in_small_chunks_stops_once_chunks_replay_starting_states(
 
 
 def test_the_stored_policy_name_reads_a_space_separated_policy_path():
-    from relia.race_eval import _policy
+    from relia.races.race_eval import _policy
 
     cmd = ["lerobot-eval", "--policy.path", "user/smolvla_libero"]
     assert _policy(cmd) == "user/smolvla_libero"
@@ -137,7 +137,7 @@ def test_the_stored_policy_name_reads_a_space_separated_policy_path():
 
 
 def test_a_bad_flag_value_stops_the_race_before_it_starts(tmp_path, fake, capsys, monkeypatch):
-    from relia import preflight
+    from relia.checks import preflight
 
     monkeypatch.setattr(preflight, "load_config", lambda path: {"type": "smolvla"})
     argv = [

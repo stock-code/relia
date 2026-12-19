@@ -3,7 +3,7 @@
 import numpy as np
 from test_demos import NAMES, demo
 
-from relia.demos import check, joint_table, to_dict
+from relia.checks.demos import check, joint_table, to_dict
 
 
 def test_fixed_length_cutoffs_name_the_ceiling():

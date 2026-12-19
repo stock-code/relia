@@ -9,8 +9,8 @@ import types
 import numpy as np
 import pytest
 
-from relia.lerobot_robot import LerobotRobot
-from relia.so101_sim import JOINTS
+from relia.robot.lerobot_robot import LerobotRobot
+from relia.sim.so101_sim import JOINTS
 
 LIMITS = {j: (-10.0, 10.0) for j in JOINTS}
 
@@ -84,10 +84,10 @@ def test_demos_without_a_state_skip_the_check(monkeypatch, capsys):
 
 def test_race_real_hands_the_start_range_and_force_to_the_arm(monkeypatch):
     import relia.cli
-    import relia.lerobot_robot
+    import relia.robot.lerobot_robot
 
     made = {}
-    monkeypatch.setattr(relia.lerobot_robot, "LerobotRobot", lambda *a, **k: made.update(k))
+    monkeypatch.setattr(relia.robot.lerobot_robot, "LerobotRobot", lambda *a, **k: made.update(k))
     monkeypatch.setattr(relia.cli, "_robot_checks", lambda *a, **k: True)
     monkeypatch.setattr(relia.cli, "_side_bounds", lambda args: None)
     monkeypatch.setattr(relia.cli, "_demo_starts", lambda args, demos: {demos: (0.0, 1.0)})

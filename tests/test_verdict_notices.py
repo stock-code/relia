@@ -1,7 +1,7 @@
 """Made-up rows (a `--robot fake` rehearsal, `relia demo`) must say so in every verdict a person
 might paste somewhere: gate, rank and the text summary, not only the report and compare."""
 
-from relia.demo import FAKE_NOTICE, NOTICE
+from relia.core.demo import FAKE_NOTICE, NOTICE
 
 
 def _fake_session(tmp_path):
@@ -37,7 +37,7 @@ def test_rank_says_fake_robot_rows_are_made_up_before_its_table(tmp_path, capsys
 
 def test_the_text_summary_carries_the_notice_and_demo_says_it_once(tmp_path, capsys):
     from relia.cli import main
-    from relia.report import summary_text
+    from relia.core.report import summary_text
 
     assert FAKE_NOTICE in summary_text(_fake_session(tmp_path))
     capsys.readouterr()
@@ -46,9 +46,9 @@ def test_the_text_summary_carries_the_notice_and_demo_says_it_once(tmp_path, cap
 
 
 def test_real_rows_get_no_notice(tmp_path, capsys):
-    from relia import store
     from relia.cli import main
-    from relia.report import summary_text
+    from relia.core import store
+    from relia.core.report import summary_text
 
     files = _fake_session(tmp_path)
     for f in files:  # the same rows, as if a real arm had made them

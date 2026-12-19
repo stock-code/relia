@@ -4,8 +4,8 @@ from pathlib import Path
 
 from test_report import ep
 
-from relia import store
-from relia.report import markdown_card, write_report
+from relia.core import store
+from relia.core.report import markdown_card, write_report
 
 DEMOS = {"envelope_demos": {"act": "demos/one", "act2": "demos/two"}}
 

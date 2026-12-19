@@ -2,7 +2,7 @@
 
 import re
 
-from relia import report, review, ui
+from relia.core import report, review, ui
 
 
 def _all_css():

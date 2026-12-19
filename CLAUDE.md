@@ -5,6 +5,14 @@ success with confidence intervals, paired comparisons, trials needed, failure ta
 human review) → report. Also judges `lerobot-eval` output and inspect-robots logs.
 Decisions: `docs/adr/`. Results: `docs/findings.md`.
 
+Layout of `src/relia/`: `cli.py` (commands only) plus five folders. `core/` (stats, taxonomy,
+rows, reports; numpy only, imports no other folder), `checks/` (pre-run checks: eval commands,
+policy inputs, calibration, camera, demos; never imports `robot/` or `races/`), `sim/`
+(simulated SO-101, perturbations, rollouts), `robot/` (lerobot driver, checkpoint loading),
+`races/` (paired races, real-arm sessions, pick, verify). `tests/test_layout.py` enforces the
+import rules. Old flat paths (`relia.stats`) still import via `relia._MOVED`; a new module goes
+in a folder and in that map.
+
 ## Commands
 - Setup (core, what CI runs): `uv sync`
 - Setup with simulators (heavy; CI uses it only in the sim job): `uv sync --extra sim`

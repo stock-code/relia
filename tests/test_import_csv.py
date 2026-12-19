@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from relia import store
 from relia.cli import main
-from relia.importer import import_csv
+from relia.core import store
+from relia.core.importer import import_csv
 
 
 def write(path, header, rows):

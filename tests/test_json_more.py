@@ -8,8 +8,9 @@ import pytest
 from test_preflight import LIBERO, SMOLVLA_LIBERO
 from test_report import ep
 
-from relia import cli, store
+from relia import cli
 from relia.cli import main
+from relia.core import store
 
 
 def _cfg(tmp_path):

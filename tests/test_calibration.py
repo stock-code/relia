@@ -2,7 +2,7 @@
 
 import json
 
-from relia.calibration import SIM_RANGE_DEG, TICKS, check
+from relia.checks.calibration import SIM_RANGE_DEG, TICKS, check
 from relia.cli import main
 
 

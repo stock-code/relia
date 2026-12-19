@@ -92,9 +92,11 @@ def _held(tmp_path, name):
 def test_pick_refuses_an_out_folder_that_already_holds_rows(tmp_path, capsys, monkeypatch):
     # pick appended to existing rows on a rerun into the same --out: duplicate seeds that
     # compare, gate and report then counted twice. It must stop before loading anything.
-    import relia.run
+    import relia.sim.run
 
-    monkeypatch.setattr(relia.run, "load", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(
+        relia.sim.run, "load", lambda *a, **k: (_ for _ in ()).throw(AssertionError)
+    )
     f = _held(tmp_path, "b")
     args = ["pick", "--policy", "x/a", "--policy", "x/b", "--env", "pusht", "--task", "t",
             "--out", str(tmp_path / "out")]  # fmt: skip
@@ -104,9 +106,11 @@ def test_pick_refuses_an_out_folder_that_already_holds_rows(tmp_path, capsys, mo
 
 
 def test_race_refuses_an_out_folder_that_already_holds_rows(tmp_path, capsys, monkeypatch):
-    import relia.run
+    import relia.sim.run
 
-    monkeypatch.setattr(relia.run, "load", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(
+        relia.sim.run, "load", lambda *a, **k: (_ for _ in ()).throw(AssertionError)
+    )
     f = _held(tmp_path, "a")
     args = ["race", "--a", "x/a", "--b", "x/b", "--env", "pusht", "--task", "t",
             "--out", str(tmp_path / "out")]  # fmt: skip
@@ -119,7 +123,7 @@ def test_pick_on_so101_sim_disconnects_the_sim_even_when_pick_fails(tmp_path, mo
     import pytest
 
     import relia.cli
-    import relia.pick
+    import relia.races.pick
 
     class Bot:
         closed = 0
@@ -133,14 +137,14 @@ def test_pick_on_so101_sim_disconnects_the_sim_even_when_pick_fails(tmp_path, mo
     class R:
         sentence, survivors = "ok", ["a"]
 
-    monkeypatch.setattr(relia.pick, "pick", lambda *a, **k: R())
+    monkeypatch.setattr(relia.races.pick, "pick", lambda *a, **k: R())
     assert main([*args, "--out", str(tmp_path / "o1")]) == 0
     assert Bot.closed == 1
 
     def boom(*a, **k):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(relia.pick, "pick", boom)
+    monkeypatch.setattr(relia.races.pick, "pick", boom)
     with pytest.raises(KeyboardInterrupt):
         main([*args, "--out", str(tmp_path / "o2")])
     assert Bot.closed == 2
@@ -149,12 +153,12 @@ def test_pick_on_so101_sim_disconnects_the_sim_even_when_pick_fails(tmp_path, mo
 def test_sim_demos_other_grip_must_be_a_share(capsys, monkeypatch):
     import pytest
 
-    import relia.so101_demo
+    import relia.sim.so101_demo
 
     def never(*a, **k):  # the share is refused before anything is recorded
         raise AssertionError("recorded demos with a bad --other-grip")
 
-    monkeypatch.setattr(relia.so101_demo, "record_dataset", never)
+    monkeypatch.setattr(relia.sim.so101_demo, "record_dataset", never)
     for bad in ("30", "-0.1"):
         with pytest.raises(SystemExit):
             main(["sim-demos", "--out", "x", "--other-grip", bad])
@@ -162,12 +166,12 @@ def test_sim_demos_other_grip_must_be_a_share(capsys, monkeypatch):
 
 
 def test_sim_demos_says_how_many_kept_demos_took_the_other_grip(capsys, monkeypatch):
-    import relia.so101_demo
+    import relia.sim.so101_demo
 
     def recorded(root, n, *a, other_grip=0.0, **k):  # other-grip attempts fail more often
-        return relia.so101_demo.Recorded(kept=n, tried=n + 7, other=24)
+        return relia.sim.so101_demo.Recorded(kept=n, tried=n + 7, other=24)
 
-    monkeypatch.setattr(relia.so101_demo, "record_dataset", recorded)
+    monkeypatch.setattr(relia.sim.so101_demo, "record_dataset", recorded)
     assert main(["sim-demos", "--out", "x", "--n", "100", "--other-grip", "0.3"]) == 0
     out = capsys.readouterr().out
     assert "100 scripted picks kept of 107 tried" in out
@@ -192,7 +196,7 @@ def test_the_real_arm_camera_gets_time_to_warm_up(monkeypatch):
     import pytest
 
     pytest.importorskip("lerobot.robots.so_follower")
-    import relia.lerobot_robot as lr
+    import relia.robot.lerobot_robot as lr
     from relia import cli
 
     built = {}

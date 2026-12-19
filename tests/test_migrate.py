@@ -1,4 +1,4 @@
-from relia.migrate import ensure_current
+from relia.robot.migrate import ensure_current
 
 
 def test_current_local_checkpoint_is_used_as_is(tmp_path):

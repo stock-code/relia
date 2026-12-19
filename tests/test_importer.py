@@ -8,10 +8,10 @@ import json
 
 import pytest
 
-from relia import store
 from relia.cli import main
-from relia.importer import import_eval
-from relia.report import pair
+from relia.core import store
+from relia.core.importer import import_eval
+from relia.core.report import pair
 
 
 def _eval_dir(tmp_path, name, tasks, instruction=None):
@@ -138,7 +138,7 @@ def test_cli_refuses_to_overwrite_stored_rows(tmp_path):
 def test_report_says_imported_failures_are_not_labelled(tmp_path):
     # The first real import read "Labels come from the simulator's contact checks" and "Most common
     # failure: unlabelled": both untrue for rows with no reward trace.
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     d = _eval_dir(tmp_path, "a", [("AlohaTransferCube-v0", 0, [True] + [False] * 9)])
     f = tmp_path / "runs" / "a" / "episodes.jsonl"
@@ -212,7 +212,7 @@ def test_sequential_walks_a_suite_in_seed_order_like_a_live_race(tmp_path, capsy
 
 
 def test_report_says_where_a_sequential_test_would_have_stopped(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     n = 40
     files = []
@@ -235,7 +235,7 @@ def _suite(tmp_path, name, per_task):
 
 def test_by_task_shows_which_tasks_a_change_hurt_with_corrected_intervals(tmp_path):
     # Found on the LIBERO run (2026-11-17): the suite-wide +20 points hid tasks with no effect.
-    from relia.report import per_task_verdicts
+    from relia.core.report import per_task_verdicts
 
     a = _suite(tmp_path, "a", [[False] * 40, [True] * 40])
     b = _suite(tmp_path, "b", [[True] * 40, [True] * 40])
@@ -256,7 +256,7 @@ def test_compare_by_task_prints_a_row_per_task(tmp_path, capsys):
 
 
 def test_report_has_a_by_task_table_for_suites_only(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     a = _suite(tmp_path, "a", [[False] * 20, [True] * 20])
     b = _suite(tmp_path, "b", [[True] * 20, [True] * 20])
@@ -316,7 +316,7 @@ def test_sequential_replay_uses_only_pairs_before_a_starting_state_repeats(tmp_p
 
 
 def test_the_report_verdict_counts_repeated_starting_states(tmp_path):
-    from relia.report import write_report
+    from relia.core.report import write_report
 
     out = tmp_path / "r"
     for name, ok in (("a", [False, True, True, True]), ("b", [True, True, True, True])):

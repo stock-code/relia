@@ -2,9 +2,9 @@
 
 from test_report import fixed_cell
 
-from relia import store
 from relia.cli import main
-from relia.gate import gate
+from relia.core import store
+from relia.core.gate import gate
 
 
 def run(tmp_path, name, cells):
@@ -139,7 +139,7 @@ def test_unsettled_cells_count_repeated_starting_states_in_the_episodes_needed()
     # The interval already counts states, not episodes; the episodes-needed estimate didn't.
     import math
 
-    from relia.stats import clustered_paired, trials_needed_paired
+    from relia.core.stats import clustered_paired, trials_needed_paired
 
     main = _starts("main", [True] * 10, reps=8)
     cand = _starts("cand", [False, False] + [True] * 8, reps=8)
@@ -164,7 +164,7 @@ def test_one_starting_state_says_more_states_are_needed_instead_of_crashing():
 
 
 def test_compare_with_one_starting_state_does_not_crash():
-    from relia.stats import compare
+    from relia.core.stats import compare
 
     a, b = [True] * 20, [False] * 4 + [True] * 16
     v = compare(a, b, paired=True, clusters=[0] * 20)

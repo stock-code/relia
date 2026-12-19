@@ -1,5 +1,5 @@
-from relia.store import Episode, append, read
-from relia.taxonomy import NO_RULE, classify, known_tasks
+from relia.core.store import Episode, append, read
+from relia.core.taxonomy import NO_RULE, classify, known_tasks
 
 
 def test_success_has_no_label():
@@ -48,7 +48,7 @@ def test_store_round_trip(tmp_path):
 
 
 def test_label_source_matches_how_the_task_scores_progress():
-    from relia.taxonomy import label_source
+    from relia.core.taxonomy import label_source
 
     assert "contact checks" in label_source("AlohaTransferCube-v0")
     assert "coverage" in label_source("PushT-v0") and "contact" not in label_source("PushT-v0")
@@ -59,7 +59,7 @@ def test_relabel_menu_matches_what_rules_emit():
     """The review page's label menu must offer exactly what classify can return."""
     import itertools
 
-    from relia.taxonomy import STAGES, labels
+    from relia.core.taxonomy import STAGES, labels
 
     for task in STAGES:
         emitted = {
@@ -99,7 +99,7 @@ def test_contact_by_any_robot_part_counts_as_a_touch():
 
 
 def test_insertion_counts_both_parts_touched_by_any_robot_part():
-    from relia.taxonomy import STAGES, classify
+    from relia.core.taxonomy import STAGES, classify
 
     assert len(STAGES["AlohaInsertion-v0"]["contact_geom"]) == 2  # the peg and the socket
     r = [0.0] * 50
@@ -119,7 +119,7 @@ def test_a_run_folder_reads_its_episodes_file(tmp_path):
 def test_so101_pick_failures_are_labelled_by_stage():
     # so101-sim stages: 0 nothing, 1 a robot part touches the box, 2 box lifted 2 cm, 3 lifted
     # 5 cm (success). Contact or the box sliding 5 mm counts as a touch, as on ALOHA.
-    from relia.taxonomy import SO101_PICK, classify, labels
+    from relia.core.taxonomy import SO101_PICK, classify, labels
 
     assert classify(SO101_PICK, [0, 0, 0], False) == "never touched the box"
     assert classify(SO101_PICK, [0, 1, 1, 0], False) == "touched the box, never lifted it"
@@ -137,7 +137,7 @@ def test_so101_pick_failures_are_labelled_by_stage():
 def test_so101_rows_use_the_pick_rules_whatever_task_text_they_were_given():
     from test_report import ep
 
-    from relia.taxonomy import SO101_PICK, rule_task
+    from relia.core.taxonomy import SO101_PICK, rule_task
 
     e = ep("a", 0, task="pick up the box")
     assert rule_task(e) == "pick up the box"
