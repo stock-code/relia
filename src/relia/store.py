@@ -71,9 +71,24 @@ def write(path: Path, episodes: Iterable[Episode]) -> None:
     tmp.replace(path)
 
 
+class BadRows(ValueError):
+    """A rows file relia can't read: the message names the file and line."""
+
+
 def read(path: Path) -> list[Episode]:
     """Rows from an episodes.jsonl file, or from the run folder that holds one."""
     if path.is_dir():
         path = path / "episodes.jsonl"
+    out = []
     with path.open() as f:
-        return [Episode(**json.loads(line)) for line in f if line.strip()]
+        for i, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                if not isinstance(row, dict):
+                    raise TypeError(f"a row is a JSON object, not {type(row).__name__}")
+                out.append(Episode(**row))
+            except (ValueError, TypeError) as e:  # bad JSON, or not relia's row shape
+                raise BadRows(f"{path}:{i}: not a relia row ({e})") from None
+    return out
