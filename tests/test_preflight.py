@@ -1,7 +1,7 @@
 """`relia check-eval`: catch the setup traps that fake a lerobot-eval number, before it runs.
 Each check comes from a public lerobot issue; configs mirror real Hub checkpoints."""
 
-from relia.checks.preflight import preflight
+from relia.checks.preflight import notes, preflight
 from relia.cli import main
 
 SMOLVLA_LIBERO = {  # lerobot/smolvla_libero config.json (2026-11)
@@ -294,3 +294,56 @@ def test_a_rename_map_that_is_not_a_mapping_reads_as_empty():
     from relia.checks.preflight import _rename_map
 
     assert _rename_map("5") == {} and _rename_map("true") == {}
+
+
+# Notes: lerobot bugs worth knowing about that don't make this run's number wrong. They are
+# printed, but never count as traps, so --strict, guard and race-eval --strict ignore them.
+FINETUNED = {**SMOLVLA_LIBERO, "train_expert_only": False}
+MINE = ["lerobot-eval", "--policy.path=me/smolvla_mine", "--env.type=libero"]
+
+
+def test_a_smolvla_fine_tuned_with_the_whole_vlm_gets_the_frozen_layer_note():
+    # lerobot #5755: since #4019 (lerobot 0.6.1), train_expert_only=False freezes the last VLM
+    # layer's k_proj/v_proj, which the action expert reads.
+    n = [x for x in notes(MINE, FINETUNED) if x.issue == "#5755"]
+    assert n and "0.6.1" in n[0].text and "k_proj" in n[0].text
+    assert "#5755" not in ids(notes(MINE, {**FINETUNED, "train_expert_only": True}))
+    assert "#5755" not in ids(notes(MINE, SMOLVLA_LIBERO))  # not set: lerobot's default, True
+    assert "#5755" not in ids(notes(["lerobot-eval"], {**FINETUNED, "type": "pi05"}))
+
+
+def test_lerobot_s_own_smolvla_libero_is_not_noted():
+    # #5755 compared its weights with the base VLM: layer 15's k_proj/v_proj moved like the others.
+    assert "#5755" not in ids(notes(LIBERO, FINETUNED))
+
+
+def test_the_policy_server_gets_the_tf32_pin_note():
+    # lerobot #5549: the artifact pin leaves out model.tf32.
+    n = [x for x in notes(SERVER, PI05_HUB) if x.issue == "#5549"]
+    assert n and "tf32" in n[0].text
+    assert "True" in notes([*SERVER, "--model.tf32=true"], PI05_HUB)[0].text
+    assert "#5549" not in ids(notes(LIBERO, SMOLVLA_LIBERO))
+
+
+def test_notes_are_not_traps():
+    assert not ids(preflight(MINE, FINETUNED)) & {"#5755", "#5549"}
+    assert not ids(preflight(SERVER, PI05_HUB)) & {"#5755", "#5549"}
+
+
+def test_cli_prints_notes_and_strict_ignores_them(tmp_path, capsys):
+    import json
+
+    cfg = tmp_path / "ckpt"
+    cfg.mkdir()
+    (cfg / "config.json").write_text(json.dumps({**FINETUNED, "n_action_steps": 10}))
+    cmd = (f"lerobot-eval --policy.path={cfg} --env.type=libero --eval.n_episodes=50 "
+           "--env.observation_height=256 --env.observation_width=256 "
+           "--rename_map={\"observation.images.image\":\"observation.images.camera1\","
+           "\"observation.images.image2\":\"observation.images.camera2\"}")  # fmt: skip
+    assert main(["check-eval", cmd, "--strict"]) == 0
+    out = capsys.readouterr().out
+    assert "No known traps" in out and "#5755" in out and "Worth knowing" in out
+    assert main(["check-eval", cmd, "--strict", "--json"]) == 0
+    d = json.loads(capsys.readouterr().out)
+    assert d["verdict"] == "ok" and d["warnings"] == [] and d["exit_code"] == 0
+    assert [n["issue"] for n in d["notes"]] == ["#5755"]
