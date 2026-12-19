@@ -2180,8 +2180,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             return args.fn(args)
         except ModuleNotFoundError as e:
-            if (e.name or "").split(".")[0] not in SIM_MODULES:
-                raise
+            import importlib.util
+
+            root = (e.name or "").split(".")[0]
+            if root not in SIM_MODULES or importlib.util.find_spec(root) is not None:
+                raise  # installed but missing a part: a version problem, show the trace
             if out is not None and not had_out and out.is_dir() and not any(out.iterdir()):
                 out.rmdir()  # made before the import failed: leave nothing behind
             msg = _missing_extra(e.name or "a simulator package")

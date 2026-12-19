@@ -99,3 +99,16 @@ def test_a_real_bug_still_shows_its_traceback(capsys, monkeypatch):
     monkeypatch.setattr(cli, "cmd_check", boom)
     assert main(["check", "--policy", "p", "--env", "pusht", "--task", "PushT-v0"]) == 2
     assert "Traceback" in capsys.readouterr().err
+
+
+def test_a_missing_submodule_of_an_installed_package_keeps_its_traceback(capsys, monkeypatch):
+    # numpy is installed: a missing numpy.x is a version problem, not a missing extra
+    monkeypatch.setattr(cli, "SIM_MODULES", cli.SIM_MODULES | {"numpy"})
+
+    def gone(args):
+        raise ModuleNotFoundError("No module named 'numpy.nope'", name="numpy.nope")
+
+    monkeypatch.setattr(cli, "cmd_check", gone)
+    assert main(["check", "--policy", "p", "--env", "pusht", "--task", "PushT-v0"]) == 2
+    err = capsys.readouterr().err
+    assert "Traceback" in err and "relia-robotics[sim]" not in err
