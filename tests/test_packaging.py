@@ -48,8 +48,11 @@ def test_typed_marker_ships_in_the_wheel(tmp_path):
     assert "relia/py.typed" in zipfile.ZipFile(whl).namelist()
 
 
-def test_first_public_release_is_0_1_0():
-    assert PROJECT["version"] == "0.1.0"
+def test_version_is_a_plain_release_number():
+    # publish.yml tags must equal v<version>, and PyPI never takes a version twice
+    import re
+
+    assert re.fullmatch(r"\d+\.\d+\.\d+", PROJECT["version"])
 
 
 def test_pypi_name_is_relia_robotics_and_the_command_stays_relia():
