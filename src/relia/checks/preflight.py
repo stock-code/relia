@@ -258,3 +258,42 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
             )
         )
     return out
+
+
+# The official checkpoint #5755 checked weight by weight: its last layer's k_proj/v_proj moved
+# like the other layers', so it was trained before the freeze.
+_TRAINED_BEFORE_5755 = {"lerobot/smolvla_libero"}
+
+
+def notes(cmd: list[str], config: dict) -> list[Warning_]:
+    """Open lerobot bugs worth knowing about for this command that don't make its number wrong:
+    printed by check-eval, never counted as traps (so --strict, guard and race-eval ignore them)."""
+    args = parse(cmd)
+    out: list[Warning_] = []
+    path = args.get("policy.path") or args.get("model.repo_or_path") or ""
+    if (
+        config.get("type") == "smolvla"
+        and config.get("train_expert_only") is False
+        and path not in _TRAINED_BEFORE_5755
+    ):
+        out.append(
+            Warning_(
+                "#5755",
+                "this SmolVLA was fine-tuned with the whole VLM (train_expert_only=False). If "
+                "that was with lerobot 0.6.1 to 0.7.1, the last VLM layer's k_proj/v_proj, which "
+                "the action expert reads, stayed frozen, so it trained less than the recipe "
+                "intends. The eval still measures this checkpoint as it is.",
+            )
+        )
+    if cmd and Path(cmd[0]).name == "lerobot-policy-server":
+        tf32 = args.get("model.tf32")
+        setting = f"model.tf32={tf32.capitalize()}" if tf32 else "the TF32 setting (model.tf32)"
+        out.append(
+            Warning_(
+                "#5549",
+                f"the server's artifact pin leaves out {setting}, so two deployments that differ "
+                "only in TF32 get the same pin, while their outputs can differ on CUDA. Record "
+                "the setting with the results when comparing served runs.",
+            )
+        )
+    return out

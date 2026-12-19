@@ -590,7 +590,7 @@ def cmd_check_eval(args) -> int:
     import json
     import shlex
 
-    from relia.checks.preflight import load_config, parse, preflight
+    from relia.checks.preflight import load_config, notes, parse, preflight
 
     def bad(msg: str) -> int:
         if args.json:
@@ -615,6 +615,7 @@ def cmd_check_eval(args) -> int:
         return bad(f"Could not read {path}/config.json: {exc}")
     try:
         warnings = preflight(cmd, config)
+        noted = notes(cmd, config)
     except ValueError as exc:  # a flag value lerobot-eval would refuse too
         return bad(f"check-eval: {exc}")
     code = 1 if warnings and args.strict else 0
@@ -622,6 +623,7 @@ def cmd_check_eval(args) -> int:
         print(json.dumps({
             "verdict": "warnings" if warnings else "ok", "exit_code": code, "policy": path,
             "warnings": [{"issue": w.issue, "text": w.text, "line": w.line()} for w in warnings],
+            "notes": [{"issue": n.issue, "text": n.text, "line": n.line()} for n in noted],
         }))  # fmt: skip
         return code
     if not warnings:
@@ -629,9 +631,12 @@ def cmd_check_eval(args) -> int:
             "No known traps found in this command (checked: lerobot #5373, #5185, #4578, "
             "#4614, #5118, #5375, #5525, X-VLA control mode, LIBERO starting states)."
         )
-        return 0
-    print(f"{len(warnings)} thing{'s' * (len(warnings) != 1)} to fix before this run counts:")
-    print("\n".join(w.line() for w in warnings))
+    else:
+        print(f"{len(warnings)} thing{'s' * (len(warnings) != 1)} to fix before this run counts:")
+        print("\n".join(w.line() for w in warnings))
+    if noted:
+        print("Worth knowing (does not change this run's number, and --strict ignores it):")
+        print("\n".join(n.line() for n in noted))
     return code
 
 
