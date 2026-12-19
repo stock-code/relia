@@ -123,6 +123,8 @@ uv run relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's fla
 uv run relia check-robot --policy <checkpoint> --camera front=0 --camera wrist=1   # inputs it trained on?
 uv run relia check-calibration <calibration.json>   # SO-101 zeros where the simulator's are?
 uv run relia check-view <training dataset> --camera front --capture 0   # camera or light moved since training?
+uv run relia guard --calibration <calibration.json> --ref-image ref.png --capture 0 \
+  -- lerobot-record <your flags>   # all checks first; your command starts only if they pass (exit 1 if not)
 uv run relia replay-scripted --robot so101 --port <port> --out runs/scripted-arm  # setup check, no policy
 uv run relia race-real --a <current> --b <candidate> --task "cube into bin" --out runs/cube \
   --robot so101 --port /dev/tty.usbmodem1 --camera front=0 --demos <training dataset>   # real arm: view checked first; you place and mark (--sheet sheet.html: printable grid)

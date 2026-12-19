@@ -490,6 +490,141 @@ def cmd_check_calibration(args) -> int:
     return 0 if ok else 1
 
 
+def _read_frame(path: str):
+    """An image file as an RGB uint8 array: .npy with numpy alone, anything else via Pillow."""
+    import numpy as np
+
+    if path.lower().endswith(".npy"):
+        img = np.load(path, allow_pickle=False)
+    else:
+        try:
+            from PIL import Image
+        except ModuleNotFoundError:
+            raise ValueError(
+                f"reading {path} needs Pillow (pip install pillow), or save the frame as .npy"
+            ) from None
+        img = np.asarray(Image.open(path).convert("RGB"))
+    if img.ndim not in (2, 3) or img.size == 0:
+        raise ValueError(f"{path} is not an image (shape {img.shape})")
+    return img
+
+
+def _guard_checks(args) -> list[dict]:
+    """Each requested pre-run check: {"check", "ok", "lines"}. Bad input raises ValueError."""
+    import io
+    from contextlib import redirect_stdout
+
+    out = []
+    if args.calibration:
+        from relia.calibration import report
+
+        try:
+            lines, ok = report(Path(args.calibration), args.tolerance)
+        except (OSError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
+            raise ValueError(f"can't read --calibration {args.calibration}: {exc}") from None
+        out.append({"check": "calibration", "ok": ok, "lines": lines})
+    if args.ref_image:
+        from relia.view_check import check_view, compare_view
+
+        if not args.live_image and args.capture is None:
+            raise ValueError("--ref-image needs a live frame: --live-image FILE or --capture INDEX")
+        try:
+            ref = _read_frame(args.ref_image)
+            if args.live_image:
+                live = _read_frame(args.live_image)
+            else:
+                try:
+                    live = _grab_frame(str(args.capture), (ref.shape[1], ref.shape[0]))
+                except ModuleNotFoundError:
+                    raise ValueError("--capture needs OpenCV: pip install opencv-python") from None
+        except OSError as exc:
+            raise ValueError(f"can't read a frame: {exc}") from None
+        if live.shape[:2] != ref.shape[:2]:
+            (lh, lw), (h, w) = live.shape[:2], ref.shape[:2]
+            raise ValueError(f"the live frame is {lw}x{lh} and the reference {w}x{h}: use one size")
+        v = compare_view(live, ref)
+        warnings = check_view(v)
+        lines = [
+            f"view: moved {v.dx:+.1%} of the width, {v.dy:+.1%} of the height; tilted "
+            f"{v.degrees:+.1f}°; {v.scale:.0%} of the reference size; brightness {v.light:.0%}",
+            *(w_.line() for w_ in warnings),
+        ]
+        out.append({"check": "view", "ok": not warnings, "lines": lines})
+    if args.policy:
+        buf = io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                ok = _robot_checks(args.policy, args.camera, args.rename_map or "")
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"can't read --policy: {exc}") from None
+        out.append({"check": "robot", "ok": ok, "lines": buf.getvalue().splitlines()})
+    if args.eval_cmd:
+        import shlex
+
+        from relia.preflight import load_config, parse, preflight
+
+        try:
+            cmd = shlex.split(args.eval_cmd)
+            flags = parse(cmd)
+            path = flags.get("policy.path") or flags.get("model.repo_or_path")
+            if not path:
+                raise ValueError("--eval-cmd needs the command's --policy.path to read its config")
+            warnings = preflight(cmd, load_config(path))
+        except OSError as exc:
+            raise ValueError(f"--eval-cmd: {exc}") from None
+        out.append({"check": "eval", "ok": not warnings, "lines": [w.line() for w in warnings]})
+    return out
+
+
+def cmd_guard(args) -> int:
+    """Run the requested pre-run checks; start the command only when they all pass (or --force).
+    Exit: the command's own code when it runs; 1 when a check blocks it; 2 for bad input."""
+    import json
+    import subprocess
+
+    command = list(args.command or [])
+    if command[:1] == ["--"]:
+        command = command[1:]
+
+    def bad(msg: str) -> int:
+        if args.json:
+            return _json_error(msg)
+        print(f"relia: guard: {msg}", file=sys.stderr)
+        return 2
+
+    if not (args.calibration or args.ref_image or args.policy or args.eval_cmd):
+        return bad("give at least one check: --calibration, --ref-image, --policy or --eval-cmd")
+    try:
+        checks = _guard_checks(args)
+    except ValueError as exc:
+        return bad(str(exc))
+    failed = [c["check"] for c in checks if not c["ok"]]
+    blocked = bool(failed) and not args.force
+    if args.json and (blocked or not command):
+        code = 1 if failed else 0
+        verdict = "blocked" if failed else "ok"
+        print(json.dumps({"verdict": verdict, "exit_code": code, "failed": failed,
+                          "command": command, "checks": checks}))  # fmt: skip
+        return code
+    for c in checks:
+        print(f"{c['check']}: {'ok' if c['ok'] else 'FAILED'}")
+        for line in c["lines"]:
+            print(f"  {line}")
+    if blocked:
+        what = " ".join(command) if command else "nothing to start"
+        print(f"guard: {', '.join(failed)} failed; not started: {what} (fix it, or --force)")
+        return 1
+    if failed:
+        print(f"guard: {', '.join(failed)} failed; starting anyway because of --force")
+    if not command:
+        return 1 if failed else 0
+    sys.stdout.flush()
+    try:
+        return subprocess.run(command).returncode
+    except OSError as exc:
+        return bad(f"could not start {command[0]}: {exc}")
+
+
 def cmd_check_pose(args) -> int:
     import json
 
@@ -2168,6 +2303,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     cc.add_argument("--tolerance", type=float, default=5.0, help="degrees")
     cc.set_defaults(fn=cmd_check_calibration)
+
+    gd = sub.add_parser(
+        "guard",
+        help="before a session: run the checks, then start your command only if they pass",
+        description="relia guard [checks] -- <command ...>: runs each check asked for; any "
+        "failure stops the command from starting (exit 1). Without a command it is a gate.",
+    )
+    gd.add_argument("--calibration", help="lerobot calibration JSON (as check-calibration)")
+    gd.add_argument("--tolerance", type=float, default=5.0, help="--calibration: degrees")
+    gd.add_argument("--ref-image", help="reference frame (.png/.jpg via Pillow, or .npy)")
+    gd.add_argument("--live-image", help="a live frame saved now, same size as the reference")
+    gd.add_argument("--capture", help="or grab the live frame from this OpenCV camera index")
+    gd.add_argument("--policy", action="append", help="checkpoint, as check-robot (repeatable)")
+    gd.add_argument("--camera", action="append", help="--policy: NAME=INDEX[:WxH]")
+    gd.add_argument("--rename-map", help="--policy: robot -> policy feature names")
+    gd.add_argument("--eval-cmd", help="a lerobot-eval command, quoted, checked as check-eval")
+    gd.add_argument("--force", action="store_true", help="start the command even if a check fails")
+    gd.add_argument("--json", action="store_true", help="verdict as JSON when nothing is started")
+    gd.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command to start")
+    gd.set_defaults(fn=cmd_guard)
 
     cp = sub.add_parser(
         "check-pose",
