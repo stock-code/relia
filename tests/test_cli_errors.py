@@ -69,8 +69,16 @@ def test_gate_refuses_an_alpha_outside_0_1(rows, capsys, alpha, as_json):
     _clean(capsys, main(argv), json_out=as_json)
 
 
+FAKE = "relia_test_sim_pkg"  # never installed, so this runs the same with or without lerobot
+
+
+@pytest.fixture(autouse=True)
+def _fake_sim_module(monkeypatch):
+    monkeypatch.setattr(cli, "SIM_MODULES", cli.SIM_MODULES | {FAKE})
+
+
 def _no_lerobot(*a, **k):
-    raise ModuleNotFoundError("No module named 'lerobot'", name="lerobot")
+    raise ModuleNotFoundError(f"No module named '{FAKE}'", name=FAKE)
 
 
 def test_a_missing_sim_extra_says_how_to_install_it(capsys, monkeypatch):
@@ -103,7 +111,7 @@ def test_a_real_bug_still_shows_its_traceback(capsys, monkeypatch):
 
 def test_a_missing_submodule_of_an_installed_package_keeps_its_traceback(capsys, monkeypatch):
     # numpy is installed: a missing numpy.x is a version problem, not a missing extra
-    monkeypatch.setattr(cli, "SIM_MODULES", cli.SIM_MODULES | {"numpy"})
+    monkeypatch.setattr(cli, "SIM_MODULES", cli.SIM_MODULES | {"numpy"})  # numpy is installed
 
     def gone(args):
         raise ModuleNotFoundError("No module named 'numpy.nope'", name="numpy.nope")
