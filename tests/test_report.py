@@ -124,3 +124,58 @@ def test_one_policy_split_across_files_gets_no_seed_caveat(tmp_path):
     note = "training-seed variation is not checked"
     assert note not in markdown_card([f1, f2])
     assert note not in write_report([f1, f2], tmp_path / "r.html").read_text()
+
+
+def _fixed(tmp_path, name, k, n=100):
+    eps = [ep(name, 1000 + i, ok=i < k) for i in range(n)]
+    f = tmp_path / name / "episodes.jsonl"
+    store.append(f, eps)
+    return f
+
+
+def _plus5(html_text):
+    cell = html_text.split("Episodes per policy to detect +5 points</span>", 1)[1]
+    return cell.split("<span>", 1)[1].split("</span>", 1)[0]
+
+
+def test_a_99_percent_baseline_renders_without_crashing(tmp_path):
+    f = _fixed(tmp_path, "near_perfect", 99)
+    out = tmp_path / "r.html"
+    write_report([f], out)
+    assert _plus5(out.read_text()) == "—"
+
+
+def test_a_perfect_baseline_shows_no_plus5_count(tmp_path):
+    # min(0.99, p + 0.05) turned 100% into a 1-point drop: 780 episodes for "+5 points"
+    f = _fixed(tmp_path, "perfect", 100)
+    out = tmp_path / "r.html"
+    write_report([f], out)
+    assert _plus5(out.read_text()) == "—"
+
+
+def test_plus5_still_shows_below_95_percent(tmp_path):
+    f = _fixed(tmp_path, "good", 80)
+    out = tmp_path / "r.html"
+    write_report([f], out)
+    assert _plus5(out.read_text()).replace(",", "").isdigit()
+
+
+def test_three_runs_get_one_comparison_table_per_pair(tmp_path):
+    fa, _ = make_run(tmp_path, "aa", 0.8, [])
+    fb, _ = make_run(tmp_path, "bb", 0.7, [], seed=1)
+    fc, _ = make_run(tmp_path, "cc", 0.2, [], seed=2)
+    out = tmp_path / "r.html"
+    write_report([fa, fb, fc], out)
+    section = out.read_text().split("Is the other policy better?", 1)[1]
+    tables = section.split("<table>")[1:3]
+    assert len(tables) == 2
+    assert "<th>aa</th><th>bb</th>" in tables[0] and "<th>aa</th><th>cc</th>" in tables[1]
+    # cc's 20% baseline never sits under the bb column
+    assert "cc" not in tables[0].split("</table>")[0].replace("<th>aa</th><th>bb</th>", "")
+
+
+def test_a_run_with_no_baseline_rows_says_so_in_its_card(tmp_path):
+    f, _ = make_run(tmp_path, "stress_only", 0.8, [("noise", 0.5, 0.6)], n=0)
+    out = tmp_path / "r.html"
+    write_report([f], out)
+    assert _plus5(out.read_text()) == "no baseline rows"

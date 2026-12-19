@@ -893,8 +893,13 @@ def write_report(
                 )
                 if env[1]:
                     measured += f'<p class="meta">Furthest: {html.escape(_furthest(*env[1:]))}</p>'
-            margin = trials_for_margin(base.p, 0.02)
-            plus5 = trials_needed(base.p, min(0.99, base.p + 0.05))
+            if base.n:
+                margin_s = f"{trials_for_margin(base.p, 0.02):,}"
+                # above 95% there is no +5 points to detect; min(0.99, p + 0.05) made it a drop
+                plus5 = trials_needed(base.p, base.p + 0.05) if base.p <= 0.95 + 1e-9 else None
+                plus5_s = f"{plus5:,}" if plus5 is not None else "—"
+            else:
+                margin_s = plus5_s = "no baseline rows"
             cards.append(
                 f'<section class="card"><div class="card-head"><h3>{html.escape(eps[0].run)}</h3>'
                 + (
@@ -905,9 +910,9 @@ def write_report(
                 + "</div>"
                 f'<div class="big">{base.p * 100:.0f}%</div>'
                 f'<p class="pill">{base.text()} · baseline</p>{pub_line}'
-                f'<div class="kv"><span>Episodes for ±2 points</span><span>{margin:,}</span></div>'
+                f'<div class="kv"><span>Episodes for ±2 points</span><span>{margin_s}</span></div>'
                 f'<div class="kv"><span>Episodes per policy to detect +5 points</span>'
-                f"<span>{plus5 or '—':,}</span></div>{measured}</section>"
+                f"<span>{plus5_s}</span></div>{measured}</section>"
             )
         body.append(f'<div class="grid2">{"".join(cards)}</div>')
         views = view_lines({f: runs[f] for f in files})
@@ -1075,8 +1080,8 @@ def write_report(
         if len(files) >= 2:
             a_f = files[0]
             body.append("<h2>Is the other policy better?</h2>")
-            items = []
             for b_f in files[1:]:
+                items = []
                 a, b = runs[a_f], runs[b_f]
                 ca, cb = cells_of[a_f], cells_of[b_f]
                 for axis, sev in shared_cells(ca, cb):
@@ -1105,8 +1110,10 @@ def write_report(
                         f'<td class="n">{rate(cb[(axis, sev)]).text()}</td>'
                         f'<td><p class="verdict {cls}">{html.escape(v.decision)}</p><p class="pill">{html.escape(detail)}</p></td></tr>'
                     )  # fmt: skip
-            hdr = f"<tr><th>Condition</th><th>{html.escape(runs[a_f][0].run)}</th><th>{html.escape(runs[files[1]][0].run)}</th><th>Verdict</th></tr>"
-            body.append(f'<section class="card"><table>{hdr}{"".join(items)}</table></section>')
+                if not items:  # no cell in common: nothing to put under the headers
+                    continue
+                hdr = f"<tr><th>Condition</th><th>{html.escape(a[0].run)}</th><th>{html.escape(b[0].run)}</th><th>Verdict</th></tr>"
+                body.append(f'<section class="card"><table>{hdr}{"".join(items)}</table></section>')
             notes = [  # real differences only; unrecorded setups go to the limits section
                 f"{html.escape(runs[b_f][0].run)}: {html.escape('; '.join(d))}"
                 for b_f in files[1:]
