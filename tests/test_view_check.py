@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from relia.checks.view_check import check_view, compare_view, reference_frame
+from relia.checks.view_check import _gray, check_view, compare_view, reference_frame
 from relia.sim.perturb import perturb_image
 
 
@@ -237,3 +237,18 @@ def test_a_black_reference_says_so_instead_of_reading_noise():
         warnings = check_view(compare_view(live, black))
         assert len(warnings) == 1, [w.line() for w in warnings]
         assert "reference" in warnings[0].line() and "no picture" in warnings[0].line()
+
+
+def test_a_black_frame_against_a_low_contrast_reference_is_still_called_covered():
+    """Found checking 0.1.5: --save-ref accepts a reference with spread 5 or more, but a black
+    live frame was only called covered when the reference's spread was 10 or more. Against a
+    low-contrast scene (spread 8) it read as "moved 37%" and "98% darker" instead."""
+    ref = (scene().astype(float) * 0.25 + 96).astype(np.uint8)  # a real but flat-lit scene
+    grey = _gray(ref)
+    assert 5 <= grey.std() < 10 and grey.mean() > 20  # saved by --save-ref, yet below the old bar
+    black = np.full_like(ref, 2)
+    warnings = check_view(compare_view(black, ref))
+    assert len(warnings) == 1, [w.line() for w in warnings]
+    assert "covered, dark or blank" in warnings[0].line()
+    # and the same flat-lit scene, unchanged, is still compared normally
+    assert not any("covered" in w.line() for w in check_view(compare_view(ref, ref)))
