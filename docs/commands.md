@@ -22,6 +22,7 @@ relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env l
 relia import logs/run.json --name pi05_arm --out runs/pi05_arm   # an inspect-robots EvalLog (real or sim)
 inspect-robots analyze relia logs/a.json logs/b.json --out cards   # the same verdicts inside inspect-robots: intervals, paired verdict, rank, card
 relia import episodes.csv --name mine --out runs/mine   # any per-episode CSV: success, optional seed, task, axis, severity, label
+relia import recording-<eval_id>.sqlite --name oft --out runs/oft   # AI2 vla-evaluation-harness (or its <benchmark>_aggregate.json); --benchmark picks one of several
 relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --env libero \
   --out runs/race_ab --chunk 10 --max 200   # lerobot-eval on the same seeds until the test decides
 ```

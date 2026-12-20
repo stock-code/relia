@@ -696,10 +696,12 @@ def cmd_import(args) -> int:
     if out.exists() and not args.append:
         print(f"{out} already has rows; pick a new --out, or --append another chunk")
         return 2
-    from relia.core.importer import import_inspect_robots, is_inspect_robots_log
+    from relia.core.importer import import_inspect_robots, is_inspect_robots_log, is_vla_eval
 
     if Path(args.path).suffix.lower() == ".csv":
         source = "csv"
+    elif is_vla_eval(Path(args.path)):
+        source = "vla-eval"
     elif is_inspect_robots_log(Path(args.path)):
         source = "inspect-robots"
     else:
@@ -720,6 +722,12 @@ def cmd_import(args) -> int:
             )
         elif source == "inspect-robots":
             eps = import_inspect_robots(Path(args.path), args.name, args.scorer, args.threshold)
+        elif source == "vla-eval":
+            from relia.core.importer import import_vla_eval
+
+            eps, vla_notes = import_vla_eval(
+                Path(args.path), args.name, args.policy, args.benchmark
+            )
         else:
             eps = import_eval(
                 Path(args.path),
@@ -769,6 +777,13 @@ def cmd_import(args) -> int:
             f"termination reason; success is {eps[0].setup['scorer']} >= {args.threshold:g}."
             if eps
             else "From inspect-robots: no scored trials."
+        )
+    elif source == "vla-eval":
+        for note in vla_notes:
+            print(f"Warning: {note}.")
+        print(
+            "From vla-evaluation-harness: rows pair with another run by (task, episode id); "
+            "retries keep the last result and skipped episodes are left out."
         )
     elif source == "csv":
         print(
@@ -2349,6 +2364,9 @@ def main(argv: list[str] | None = None) -> int:
     im.add_argument("--policy", help="the checkpoint evaluated (needed for lerobot-eval output)")
     im.add_argument("--env", help="lerobot env type, e.g. libero (needed for lerobot-eval output)")
     im.add_argument("--scorer", help="inspect-robots: which scorer decides success")
+    im.add_argument(
+        "--benchmark", help="vla-evaluation-harness: which benchmark of a multi-benchmark recording"
+    )
     im.add_argument(
         "--threshold", type=float, default=1.0, help="inspect-robots: success at or above"
     )
