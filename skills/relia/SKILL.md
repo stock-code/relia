@@ -14,7 +14,7 @@ as the difference is clear. Install it with `pip install relia-robotics` (Python
 
 | Moment | Command | Exit codes |
 |---|---|---|
-| Before training on a dataset | `relia check-demos <dataset>` (`--json` for data) | 0 clean, 1 contradictory demos or most demos end mid-motion, 2 bad input |
+| Before training on a dataset | `relia check-demos <dataset> --camera all` (`--json` for data; one camera with `--camera <name>`) | 0 clean, 1 contradictory demos on any camera, most demos end mid-motion, or a metadata trap, 2 bad input |
 | Comparing two datasets of one task | `relia check-demos <a> --compare <b> --json` | as above |
 | A dataset's metadata, without lerobot (any Python 3.12+) | `relia check-demos <dataset> --stats-only --json`: near-zero std (lerobot #5289), features without stats (#5719), NaN/Inf/negative std/min above max | 0 clean, 1 a trap, 2 bad input or the Hub unreachable |
 | Before an eval with lerobot-eval | `relia check-eval "<lerobot-eval command>" --strict --json` | 0 nothing found, 1 a known trap (only with `--strict`; notes, such as lerobot #5755 and #5549, never fail it), 2 bad input |
