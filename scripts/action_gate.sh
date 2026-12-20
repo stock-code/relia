@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The gate step of action.yml. MAIN and CANDIDATE each hold one path, or one per line (globs
 # allowed) for a run stored as one relia pick folder per stress cell. Writes the verdict to
-# GITHUB_OUTPUT: pass (exit 0), regressed (exit 1), or error (anything else: bad input).
+# GITHUB_OUTPUT: pass (exit 0), regressed (exit 1), or error (anything else: bad input), and
+# `markdown`: the verdict and, for pass or regressed, a table of both runs' rates with 95%
+# intervals (relia report --markdown); the same goes to GITHUB_STEP_SUMMARY when it is set.
 set -o pipefail  # bash 3 too (macOS): no mapfile, no -u with empty arrays
 
 expand() {  # one path or glob per line -> one path per line; an unmatched glob stays as typed
@@ -25,14 +27,35 @@ else
   args=(--main "${main[@]}" --candidate "${cand[@]}")
 fi
 
-log=$(mktemp)  # not in the checkout: the consumer's files stay as they are
+log=$(mktemp) md=$(mktemp)  # not in the checkout: the consumer's files stay as they are
 relia gate "${args[@]}" --alpha "${ALPHA:-0.05}" 2>&1 | tee "$log"
 code=${PIPESTATUS[0]}
-{ echo "### relia gate"; echo '```'; cat "$log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-rm -f "$log"
 case "$code" in
-  0) echo "verdict=pass" >> "$GITHUB_OUTPUT" ;;
-  1) echo "verdict=regressed" >> "$GITHUB_OUTPUT" ;;
-  *) echo "verdict=error" >> "$GITHUB_OUTPUT" ;;
+  0) verdict=pass ;;
+  1) verdict=regressed ;;
+  *) verdict=error ;;
 esac
+{
+  echo "### relia gate: $verdict"
+  echo
+  echo '```'
+  cat "$log"
+  echo '```'
+  if [ "$code" -le 1 ]; then  # a verdict: add both runs' rates with 95% intervals
+    echo
+    # --combine: one relia pick folder per stress cell reads as one run
+    if relia report "${main[@]}" "${cand[@]}" --combine --markdown > "$md.card" 2> /dev/null; then
+      cat "$md.card"
+    else
+      echo "(relia report could not build the table; the verdict above stands)"
+    fi
+    rm -f "$md.card"
+  fi
+} > "$md"
+[ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$md" >> "$GITHUB_STEP_SUMMARY"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  delim="RELIA_MD_$RANDOM$RANDOM"  # a heredoc output: the table spans lines
+  { echo "verdict=$verdict"; echo "markdown<<$delim"; cat "$md"; echo "$delim"; } >> "$GITHUB_OUTPUT"
+fi
+rm -f "$log" "$md"
 exit "$code"

@@ -70,3 +70,53 @@ def test_the_step_leaves_no_file_in_the_checkout(tmp_path):
     (tmp_path / "gate.txt").write_text("the consumer's own file")
     run(tmp_path, str(a), str(b))
     assert (tmp_path / "gate.txt").read_text() == "the consumer's own file"
+
+
+def _outputs(text):
+    """GITHUB_OUTPUT as a dict: name=value lines and name<<DELIM blocks."""
+    got, lines = {}, iter(text.splitlines())
+    for line in lines:
+        if "<<" in line:
+            name, delim = line.split("<<", 1)
+            got[name] = "\n".join(iter(lambda: next(lines), delim))
+        elif "=" in line:
+            name, value = line.split("=", 1)
+            got[name] = value
+    return got
+
+
+def test_the_summary_is_a_markdown_table_on_pass_and_regression(tmp_path):
+    a = cell_dir(tmp_path / "a", "baseline", "act", n=200)
+    b = cell_dir(tmp_path / "b", "baseline", "act_v2", n=200)
+    rc, log, out, summary = run(tmp_path, str(a), str(b))
+    assert rc == 0, log
+    assert "| Policy |" in summary and "95% interval" in summary and "PASS" in summary
+    md = _outputs(out)["markdown"]
+    assert "| Policy |" in md and "PASS" in md
+    stress_cells(tmp_path / "c", "act", drop=(0.88, 0.85))
+    stress_cells(tmp_path / "d", "act_v2", drop=(0.88, 0.1))
+    rc, log, out, summary = run(tmp_path, "c/*/act/episodes.jsonl", "d/*/act_v2/episodes.jsonl")
+    assert rc == 1, log
+    assert "FAIL" in summary and "| act |" in summary and "| act_v2 |" in summary
+    assert _outputs(out)["verdict"] == "regressed"
+
+
+def test_an_error_summary_shows_the_error_and_no_table(tmp_path):
+    a = cell_dir(tmp_path / "a", "baseline", "act", n=200)
+    rc, log, out, summary = run(tmp_path, str(a), "no_such_run")
+    assert rc == 2, log
+    assert "no rows" in summary and "| Policy |" not in summary
+    got = _outputs(out)
+    assert got["verdict"] == "error" and "no rows" in got["markdown"]
+
+
+def test_no_step_summary_outside_actions_is_fine(tmp_path):
+    a = cell_dir(tmp_path / "a", "baseline", "act", n=200)
+    b = cell_dir(tmp_path / "b", "baseline", "act_v2", n=200)
+    path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "MAIN": str(a), "CANDIDATE": str(b),
+           "GITHUB_OUTPUT": str(tmp_path / "o.txt")}  # fmt: skip
+    env.pop("GITHUB_STEP_SUMMARY", None)
+    p = subprocess.run(["bash", str(SCRIPT)], env=env, cwd=tmp_path, capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "verdict=pass" in (tmp_path / "o.txt").read_text()
