@@ -27,6 +27,16 @@ else
   args=(--main "${main[@]}" --candidate "${cand[@]}")
 fi
 
+card() {  # a side's relia report card under a heading; a failure is said, not fatal
+  local title=$1
+  shift
+  echo
+  echo "#### $title"
+  echo
+  relia report "$@" --combine --markdown 2> /dev/null \
+    || echo "(relia report could not build this table; the verdict above stands)"
+}
+
 log=$(mktemp) md=$(mktemp)  # not in the checkout: the consumer's files stay as they are
 relia gate "${args[@]}" --alpha "${ALPHA:-0.05}" 2>&1 | tee "$log"
 code=${PIPESTATUS[0]}
@@ -42,14 +52,10 @@ esac
   cat "$log"
   echo '```'
   if [ "$code" -le 1 ]; then  # a verdict: add both runs' rates with 95% intervals
-    echo
-    # --combine: one relia pick folder per stress cell reads as one run
-    if relia report "${main[@]}" "${cand[@]}" --combine --markdown > "$md.card" 2> /dev/null; then
-      cat "$md.card"
-    else
-      echo "(relia report could not build the table; the verdict above stands)"
-    fi
-    rm -f "$md.card"
+    # one card per side: CI's two runs often share a name, and --combine (one relia pick
+    # folder per stress cell reads as one run) would merge or refuse them in one report
+    card "Current" "${main[@]}"
+    card "Candidate" "${cand[@]}"
   fi
 } > "$md"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$md" >> "$GITHUB_STEP_SUMMARY"
