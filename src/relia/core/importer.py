@@ -321,3 +321,194 @@ def _csv_rows(path, reader, run, policy, env, default_task) -> list[store.Episod
     if not rows:
         raise ValueError(f"{path} has no rows")
     return rows
+
+
+# AI2 vla-evaluation-harness (v0.10): a recording SQLite, or the <benchmark>_aggregate.json that
+# `vla-eval export` writes from it. Rows are read the way the harness's own export reads them:
+# per (task, episode, task index) the last committed row wins, skipped episodes are dropped, and an
+# episode that ended in an error counts as a failure (the harness counts it in its success rate).
+VLA_EVAL_SUFFIXES = (".sqlite", ".sqlite3", ".db")
+_VLA_EVAL_LAST = """
+    SELECT task_name, episode_id, status, metrics, steps, context, failure_reason
+    FROM episode_results
+    WHERE rowid IN (
+        SELECT MAX(rowid) FROM episode_results WHERE eval_id = ?
+        GROUP BY task_name, episode_id, json_extract(context, '$.task_idx'),
+                 CASE WHEN json_extract(context, '$.task_idx') IS NULL THEN rowid END
+    ) AND status IS NOT 'skipped'
+    ORDER BY task_name, episode_id, rowid
+"""
+
+
+def is_vla_eval(path: Path) -> bool:
+    """True for a vla-evaluation-harness recording database or aggregate JSON."""
+    path = Path(path)
+    if path.is_dir():
+        return False
+    if path.suffix.lower() in VLA_EVAL_SUFFIXES:
+        try:
+            with path.open("rb") as f:
+                return f.read(16) == b"SQLite format 3\x00"
+        except OSError:
+            return False
+    if path.suffix.lower() != ".json":
+        return False
+    try:
+        d = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(d, dict) and isinstance(d.get("tasks"), list) and "benchmark" in d
+
+
+def import_vla_eval(
+    path: Path, run: str, policy: str | None = None, benchmark: str | None = None
+) -> tuple[list[store.Episode], list[str]]:
+    """Rows and warnings for a vla-evaluation-harness recording (.sqlite) or aggregate JSON.
+
+    Pairing is by task and episode id (the row's task and seed). A failed episode keeps the
+    harness's failure reason as its label ("error: <reason>"); plain failures stay unlabelled.
+    Raises ValueError for an unreadable file, several benchmarks and none named, or no episodes.
+    """
+    path = Path(path)
+    if path.suffix.lower() in VLA_EVAL_SUFFIXES:
+        bench, meta, eps, unfinished = _vla_eval_sqlite(path, benchmark)
+    else:
+        d = json.loads(path.read_text())
+        bench, meta = str(d.get("benchmark")), d
+        if benchmark and benchmark != bench:
+            raise ValueError(f"no benchmark {benchmark!r} in this file; it has {bench}")
+        eps = [
+            (str(t.get("task") or "_unknown"), e) for t in d["tasks"] for e in t.get("episodes", [])
+        ]
+        unfinished = len(d.get("queue_unfinished") or []) if d.get("partial") else 0
+        if d.get("partial") and not unfinished:
+            unfinished = -1  # partial, count unknown
+    if not eps:
+        raise ValueError(f"no finished episodes for {bench} in this file: did the run start?")
+    rows = _vla_eval_rows(eps, run, policy or "unknown", bench, meta, bool(unfinished))
+    notes = []
+    errors = sum(1 for e in rows if e.label)
+    if errors:
+        notes.append(
+            f"{errors} episode{'s' * (errors != 1)} ended in an error "
+            f"({', '.join(sorted({e.label[7:] for e in rows if e.label}))}) and count as "
+            "failures, as the harness counts them"
+        )
+    if unfinished:
+        what = f"{unfinished} work item{'s' * (unfinished != 1)}" if unfinished > 0 else "work"
+        notes.append(
+            f"partial run: {what} unfinished, so these rows cover only the episodes that "
+            "finished; rerun with the same --eval-id to complete it before comparing"
+        )
+    return rows, notes
+
+
+def _vla_eval_sqlite(path: Path, benchmark: str | None):
+    import sqlite3
+
+    try:
+        con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error as exc:
+        raise ValueError(f"{path}: can't open the database: {exc}") from None
+    try:
+        evals = [
+            (eid, safe, json.loads(m or "{}"))
+            for eid, safe, m in con.execute(
+                "SELECT eval_id, safe_name, metadata FROM eval_metadata"
+            )
+        ]
+        names = sorted(str(m.get("benchmark") or safe) for _, safe, m in evals)
+        if benchmark:
+            pick = [e for e in evals if benchmark in (e[0], e[1], e[2].get("benchmark"))]
+            if not pick:
+                raise ValueError(f"no benchmark {benchmark!r} in this recording; it has "
+                                 + (", ".join(names) or "none"))  # fmt: skip
+        elif len(evals) > 1:
+            raise ValueError(
+                "this recording has several benchmarks: " + ", ".join(names)
+                + "; pick one with --benchmark"
+            )  # fmt: skip
+        else:
+            pick = evals
+        if not pick:
+            raise ValueError("no benchmark recorded in this file (eval_metadata is empty)")
+        eval_id, safe, meta = pick[0]
+        eps = []
+        for task, ep, status, metrics, steps, ctx, reason in con.execute(
+            _VLA_EVAL_LAST, (eval_id,)
+        ):
+            e = {"episode_id": ep, "status": status, "metrics": json.loads(metrics or "{}"),
+                 "steps": steps, **json.loads(ctx or "{}")}  # fmt: skip
+            if reason:
+                e["failure_reason"] = reason
+            eps.append((str(task or "_unknown"), e))
+        unfinished = _vla_eval_unfinished(con, eval_id)
+    except sqlite3.Error as exc:
+        raise ValueError(f"{path}: not a vla-evaluation-harness recording ({exc})") from None
+    finally:
+        con.close()
+    return str(meta.get("benchmark") or safe), {**meta, "eval_id": eval_id}, eps, unfinished
+
+
+def _vla_eval_unfinished(con, eval_id: str) -> int:
+    """Work items no shard finished, or -1 when shards say incomplete but kept no queue."""
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "work_queue" in tables:
+        done, total = con.execute(
+            "SELECT COALESCE(SUM(done), 0), COUNT(*) FROM work_queue WHERE eval_id = ?", (eval_id,)
+        ).fetchone()
+        if total:
+            return int(total) - int(done)
+    if "eval_shards" in tables:
+        shards = con.execute(
+            "SELECT num_shards, complete FROM eval_shards WHERE eval_id = ?", (eval_id,)
+        ).fetchall()
+        if shards and (len(shards) < max(s[0] for s in shards) or not all(s[1] for s in shards)):
+            return -1
+    return 0
+
+
+def _vla_eval_ok(e: dict) -> bool:
+    m = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
+    v = m.get("success")
+    if isinstance(v, bool | int | float):
+        return bool(v >= 1) if not isinstance(v, bool) else v
+    return e.get("status") == "success" and not e.get("failure_reason")
+
+
+def _vla_eval_rows(eps, run, policy, bench, meta, partial) -> list[store.Episode]:
+    # one name used by two task indices would pair unrelated tasks: name them apart
+    idx: dict[str, set] = {}
+    for task, e in eps:
+        idx.setdefault(task, set()).add(e.get("task_idx"))
+    seed = ((meta.get("config") or {}).get("params") or {}).get("seed")
+    setup = {"source": "vla-evaluation-harness", "benchmark": bench,
+             "harness_version": meta.get("harness_version"), "eval_id": meta.get("eval_id"),
+             "eval_seed": seed, "partial": partial}  # fmt: skip
+    rows, seen = [], set()
+    for task, e in eps:
+        name = f"{task}#{e.get('task_idx')}" if len(idx[task]) > 1 else task
+        key = (name, e.get("episode_id"))
+        if key in seen:
+            raise ValueError(f"episode {key[1]} of {name!r} appears twice: can't pair it")
+        seen.add(key)
+        ok = _vla_eval_ok(e)
+        reason = e.get("failure_reason")
+        rows.append(
+            store.Episode(
+                run=run,
+                policy=policy,
+                env=bench,
+                task=name,
+                seed=int(e["episode_id"]),
+                axis="baseline",
+                severity=0.0,
+                success=ok,
+                steps=int(e.get("steps") or 0),
+                rewards=[],
+                label=f"error: {reason}" if reason and not ok else None,
+                params={"task_idx": e.get("task_idx")},
+                setup=setup,
+            )
+        )
+    return rows
