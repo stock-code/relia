@@ -1,6 +1,11 @@
 """`relia check-eval`: catch the setup traps that fake a lerobot-eval number, before it runs.
 Each check comes from a public lerobot issue; configs mirror real Hub checkpoints."""
 
+import json
+
+import pytest
+
+from relia.checks import preflight as preflight_module
 from relia.checks.preflight import notes, preflight
 from relia.cli import main
 
@@ -49,7 +54,8 @@ def test_fixing_each_flag_clears_its_warning():
 
 
 def test_a_vla_on_aloha_without_an_instruction_is_flagged():
-    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=aloha", "--env.task=AlohaTransferCube-v0"]
+    # a task lerobot 0.7.1 still sends its gym id (known tasks: see the 0.7.1 tests below)
+    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=aloha", "--env.task=AlohaPegs-v0"]
     assert "#5373" in ids(preflight(cmd, SMOLVLA_ALOHA))
     assert "#5373" not in ids(
         preflight([*cmd, "--env.instruction=Pick up the cube."], SMOLVLA_ALOHA)
@@ -285,7 +291,7 @@ def test_unmatched_quotes_exit_2(capsys):
 
 
 def test_the_instruction_hint_points_at_the_merged_flag():
-    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=aloha"]
+    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=aloha", "--env.task=AlohaPegs-v0"]
     hint = next(w for w in preflight(cmd, SMOLVLA_ALOHA) if w.issue == "#5373")
     assert "--env.instruction" in hint.text and "#5390" not in hint.text
 
@@ -347,3 +353,98 @@ def test_cli_prints_notes_and_strict_ignores_them(tmp_path, capsys):
     d = json.loads(capsys.readouterr().out)
     assert d["verdict"] == "ok" and d["warnings"] == [] and d["exit_code"] == 0
     assert [n["issue"] for n in d["notes"]] == ["#5755"]
+
+
+# lerobot 0.7.1: what changed for check-eval (stock-code/relia#42).
+PI0_FAST = {"type": "pi0_fast", "input_features": {}}
+
+
+@pytest.fixture
+def lerobot_071(monkeypatch):
+    monkeypatch.setattr(preflight_module, "lerobot_before_071", lambda: False)
+
+
+@pytest.fixture
+def lerobot_070(monkeypatch):
+    monkeypatch.setattr(preflight_module, "lerobot_before_071", lambda: True)
+
+
+def test_aloha_and_pusht_known_tasks_send_their_instruction_since_0_7_1(lerobot_071):
+    """lerobot #5390 (0.7.1) sends ALOHA and PushT their dataset's instruction for the known
+    tasks, so #5373 is a note for those (still true on 0.7.0 and earlier), not a trap."""
+    for env, task in [("aloha", "AlohaTransferCube-v0"), ("aloha", "AlohaInsertion-v0"),
+                      ("pusht", "PushT-v0"), ("aloha", None)]:  # fmt: skip
+        cmd = ["lerobot-eval", "--policy.path=x", f"--env.type={env}"]
+        cmd += [f"--env.task={task}"] if task else []  # aloha's default task is a known one
+        assert "#5373" not in ids(preflight(cmd, SMOLVLA_ALOHA)), task
+        note = next(n for n in notes(cmd, SMOLVLA_ALOHA) if n.issue == "#5373")
+        assert "0.7.0" in note.text and "--env.instruction" in note.text
+
+
+def test_with_lerobot_0_7_0_installed_a_known_task_is_still_a_trap(lerobot_070):
+    """relia's own [sim] extra installs lerobot 0.7.0, where every ALOHA/PushT task gets its id."""
+    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=pusht"]
+    trap = next(w for w in preflight(cmd, SMOLVLA_ALOHA) if w.issue == "#5373")
+    assert "older than 0.7.1" in trap.text
+    assert "#5373" not in ids(notes(cmd, SMOLVLA_ALOHA))
+
+
+def test_an_aloha_task_without_a_reference_instruction_is_still_a_trap(lerobot_071):
+    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=aloha", "--env.task=AlohaPegs-v0"]
+    trap = next(w for w in preflight(cmd, SMOLVLA_ALOHA) if w.issue == "#5373")
+    assert "AlohaPegs-v0" in trap.text and "--env.instruction" in trap.text
+    assert "#5373" not in ids(notes(cmd, SMOLVLA_ALOHA))
+
+
+def test_a_rename_map_sending_two_keys_to_one_name_is_flagged():
+    """lerobot #5316: 0.7.0 and earlier silently dropped one of the two keys; 0.7.1 stops."""
+    cmd = [*LIBERO, '--rename_map={"observation.images.image": "observation.images.camera1", '
+           '"observation.images.image2": "observation.images.camera1"}']  # fmt: skip
+    trap = next(w for w in preflight(cmd, SMOLVLA_LIBERO) if w.issue == "#5316")
+    assert "observation.images.camera1" in trap.text
+    ok = [*LIBERO, '--rename_map={"observation.images.image": "observation.images.camera1", '
+          '"observation.images.image2": "observation.images.camera2"}']  # fmt: skip
+    assert "#5316" not in ids(preflight(ok, SMOLVLA_LIBERO))
+
+
+def test_the_removed_top_level_trust_remote_code_flag_is_flagged():
+    """lerobot #5276: 0.7.1's lerobot-eval stops on --trust_remote_code."""
+    trap = next(w for w in preflight([*LIBERO, "--trust_remote_code=true"], SMOLVLA_LIBERO)
+                if w.issue == "#5276")  # fmt: skip
+    assert "--env.trust_remote_code=true" in trap.text
+    assert "#5276" not in ids(preflight(LIBERO, SMOLVLA_LIBERO))
+    server = ["lerobot-env-server", "--envhub=lerobot/x", "--trust_remote_code=true"]
+    assert "#5276" not in ids(preflight(server, {}))  # the env server still takes it
+
+
+def test_pi0_fast_fineart_and_wall_x_need_explicit_trust_remote_code():
+    """lerobot #5384 (0.7.1): their tokenizers load custom code only with the caller's consent;
+    a saved checkpoint can't give it."""
+    for ptype in ("pi0_fast", "fineart_vla", "wall_x"):
+        cmd = ["lerobot-eval", "--policy.path=x", "--env.type=libero"]
+        trap = next(w for w in preflight(cmd, {**PI0_FAST, "type": ptype}) if w.issue == "#5384")
+        assert "--policy.trust_remote_code=true" in trap.text
+        ok = [*cmd, "--policy.trust_remote_code=true"]
+        assert "#5384" not in ids(preflight(ok, {**PI0_FAST, "type": ptype}))
+    server = ["lerobot-policy-server", "--model.repo_or_path=x"]
+    trap = next(w for w in preflight(server, PI0_FAST) if w.issue == "#5384")
+    assert "--model.trust_remote_code=true" in trap.text
+    assert "#5384" not in ids(preflight([*server, "--model.trust_remote_code=true"], PI0_FAST))
+    assert "#5384" not in ids(preflight(LIBERO, SMOLVLA_LIBERO))
+
+
+def test_strict_passes_a_valid_0_7_1_aloha_command_and_fails_each_new_trap(
+    tmp_path, capsys, lerobot_071
+):
+    ckpt = tmp_path / "ckpt"
+    ckpt.mkdir()
+    (ckpt / "config.json").write_text(json.dumps(SMOLVLA_ALOHA))
+    ok = (f"lerobot-eval --policy.path={ckpt} --env.type=aloha "
+          "--env.task=AlohaTransferCube-v0 --eval.n_episodes=50")  # fmt: skip
+    assert main(["check-eval", ok, "--strict"]) == 0
+    renames = """ '--rename_map={"observation.images.top": "a", "observation.state": "a"}'"""
+    for extra in [" --trust_remote_code=true", renames]:
+        assert main(["check-eval", ok + extra, "--strict"]) == 1, extra
+    (ckpt / "config.json").write_text(json.dumps({**SMOLVLA_ALOHA, "type": "pi0_fast"}))
+    assert main(["check-eval", ok, "--strict"]) == 1
+    capsys.readouterr()

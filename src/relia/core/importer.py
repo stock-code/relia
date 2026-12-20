@@ -1,9 +1,10 @@
 """Turn lerobot-eval output into relia rows, so compare, gate and report work on any benchmark.
 
 lerobot-eval writes `eval_info.json`: per task, each episode's success, max reward and summed
-reward. It records no reward trace, steps or seeds (0.7), so:
-- seeds are rebuilt from the run's `--seed`: lerobot-eval gives episode i of every task the seed
-  `seed + i`. Older output with per-episode seeds uses those.
+reward. It records no reward trace or steps, so:
+- seeds: lerobot 0.7.1 records each episode's seed (`per_task[k].metrics.per_episode`, #5424),
+  used as recorded. 0.7.0 and earlier record none, so they are rebuilt from the run's `--seed`:
+  lerobot-eval gives episode i of every task the seed `seed + i`.
 - failures stay unlabelled: relia's rules need the reward trace, which the file doesn't have.
 - a suite's tasks share seeds, so each row's task names its task id and pairing is per task
   (relia's own envs, ALOHA and PushT, keep their gym ids).
@@ -42,11 +43,17 @@ def _tasks(info: dict, task: str | None) -> list[tuple[str, int, list[dict]]]:
                 raise ValueError(
                     f"{t['task_group']} {t['task_id']}: per-episode lists differ in length"
                 )
+            recorded = m.get("per_episode") or []  # lerobot 0.7.1 and later
+            if recorded and len(recorded) != n:
+                raise ValueError(
+                    f"{t['task_group']} {t['task_id']}: per-episode lists differ in length"
+                )
             eps = [
                 {
                     "success": m["successes"][i],
                     "max_reward": m["max_rewards"][i],
                     "sum_reward": m["sum_rewards"][i],
+                    "seed": recorded[i].get("seed") if recorded else None,
                 }
                 for i in range(n)
             ]
