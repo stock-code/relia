@@ -57,3 +57,38 @@ def test_commands_that_need_no_extra_come_first():
         "Evaluate and stress-test",
     )]  # fmt: skip
     assert order == sorted(order), "core sections first, simulator sections after"
+
+
+def test_front_door_has_the_pypi_badge_and_a_real_demo_screenshot():
+    assert "https://img.shields.io/pypi/v/relia-robotics" in README.split("\n## ")[0]
+    shot = ROOT / "docs/assets/demo-report.png"
+    assert shot.exists() and shot.stat().st_size < 250_000
+    assert shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    top = README[: README.index("## Quickstart")]
+    assert "](docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
+
+
+def test_quickstart_names_three_jobs_before_the_full_command_list():
+    quick = README[README.index("## Quickstart") : README.index("### Audit datasets")]
+    for job in ("relia guard --save-ref", "relia check-demos", "relia compare"):
+        assert job in quick, job
+
+
+def test_report_is_listed_with_the_commands_that_need_no_extra():
+    core = README[README.index("### Compare, rank and gate") : README.index("### Real robot")]
+    sim = README[README.index("### Evaluate and stress-test") : README.index("### Verify")]
+    assert "relia report" in core and "relia report" not in sim
+
+
+def test_the_module_table_matches_the_folders():
+    """After the folder layout (core, checks, sim, robot, races), every module is in its row."""
+    table = README[README.index("## How it works") : README.index("## Status")]
+    rows = {m.group(1): m.group(0) for m in re.finditer(r"^\| `(\w+)/` \|.*$", table, re.M)}
+    src = ROOT / "src/relia"
+    folders = sorted(p.name for p in src.iterdir() if (p / "__init__.py").exists())
+    assert sorted(rows) == folders
+    for folder in folders:
+        for mod in (src / folder).glob("*.py"):
+            if mod.name != "__init__.py":
+                assert f"`{mod.name}`" in rows[folder], f"{folder}/{mod.name}"
+    assert "`core/` and `checks/` import no torch or lerobot" in table  # tests/test_layout.py

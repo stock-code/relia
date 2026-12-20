@@ -1,27 +1,34 @@
 # relia
 
 [![ci](https://github.com/stock-code/relia/actions/workflows/ci.yml/badge.svg)](https://github.com/stock-code/relia/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/relia-robotics)](https://pypi.org/project/relia-robotics/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-black)
 [![reliarobotics.com](https://img.shields.io/badge/site-reliarobotics.com-black)](https://reliarobotics.com)
 
 **A verdict you can trust about your robot policy: is it better, what breaks it, how it fails.**
 
-Give relia a [LeRobot](https://github.com/huggingface/lerobot) policy and a simulated task. It runs
-hundreds of seeded episodes, stresses the policy along camera, motor and world axes, and writes
-one self-contained HTML report:
+relia answers three questions around a [LeRobot](https://github.com/huggingface/lerobot) policy,
+on any machine with Python 3.12 or newer (no GPU, no torch):
 
-- **How reliable is it?** Success with a 95% interval and sample size, next to the model card's
-  claim, plus how many episodes a sharper answer would take.
-- **What breaks it?** A success curve per stress axis (darker light, sensor noise, occlusion,
-  shifted, tilted or closer camera, motor noise, control latency, moved objects) with the severity
-  where it clearly breaks.
-- **How does it fail?** Every failed episode labelled by the furthest stage it held (from the
-  simulator's own stage checks, plus relia's own check for contact by any robot part), with example clips.
-- **Is the other policy better?** Paired on identical seeds and stress draws: "B is better by
-  N points", "no meaningful difference", or "can't tell yet, about N more episodes would settle it".
-  `relia race` runs both policies on the same seeds and stops as soon as an anytime-valid test
-  decides, so a comparison costs only the episodes the answer needs.
+- **Has the setup drifted since the demos were recorded?** `relia guard` compares the arm's
+  calibration and the camera's view with the recorded ones and starts your command only if they
+  match. A recalibrated joint, a moved camera or a covered lens stops it.
+- **Is something silently wrong before training or evaluating?** `relia check-demos --stats-only`
+  reads a dataset's metadata for traps such as near-zero std; `relia check-eval` checks a
+  `lerobot-eval` command for known setup traps.
+- **Is the new checkpoint really better?** `relia compare`, `gate` and `report` give paired
+  verdicts with 95% intervals ("B is better by 15 points, +7 to +22", or "can't tell yet, about
+  N more episodes would settle it") from `lerobot-eval` output, inspect-robots logs or a CSV.
+
+With the simulator extra it also runs policies itself: hundreds of seeded episodes, stressed
+along camera, motor and world axes, every failure labelled by the furthest stage it reached, and
+`relia race` stops a head-to-head as soon as an anytime-valid test decides.
+
+[![The report relia demo writes, on synthetic data](docs/assets/demo-report.png)](https://reliarobotics.com/demo/report)
+
+*The report `relia demo` writes, on synthetic data: each rate with its interval and sample size,
+the head-to-head verdict, and where each stress breaks a policy.*
 
 Why this problem: reliability, not intelligence, is the bottleneck every part of robotics names.
 
@@ -33,11 +40,11 @@ or read a [sample report](https://reliarobotics.com/demo/report) (synthetic data
 
 ## Quickstart
 
-See it first, on any machine with Python 3.12 or newer (no GPU, no torch; made-up rows, marked
-as such). The package is `relia-robotics`; the command and the import are `relia`:
+The package is `relia-robotics`; the command and the import are `relia`.
 
 ```bash
-pip install relia-robotics && relia demo --out relia-demo   # two synthetic runs, a gate verdict, relia-demo/report.html
+pip install relia-robotics
+relia demo --out relia-demo   # synthetic runs (marked as such), a gate verdict, relia-demo/report.html
 ```
 
 It prints a summary and a gate verdict like this (synthetic data):
@@ -48,10 +55,38 @@ PASS: candidate vs current, 5 cells, family-wise 95%
   ...
   better      baseline: 75% -> 90% (n=200/200), change +5 to +24 points
   ...
-  better      brightness 1: 33% -> 65% (n=60/60), change +8 to +51 points
   unsettled   latency 0.5: 88% -> 78% (n=60/60), change -28 to +9 points; ~234 episodes each would settle it
-  ...
 ```
+
+Then pick your job.
+
+**1. Gate the robot before every session.** Once, after recording the demos, keep the
+calibration and a camera frame; then every session compares with them (camera checks need
+`pip install opencv-python`). `--save-ref` and `--ref` come in the release after 0.1.4; with
+0.1.4, pass `--calibration-ref` and `--ref-image` as in [Real robot](#real-robot-so-101).
+
+```bash
+relia guard --save-ref setup --calibration <calibration.json> --capture 0   # once
+relia guard --ref setup --calibration <calibration.json> --capture 0 -- <your command>   # every session
+```
+
+**2. Catch dataset and eval traps in seconds.**
+
+```bash
+relia check-demos lerobot/svla_so101_pickplace --stats-only   # a Hub dataset's metadata
+relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'
+```
+
+**3. Prove whether a new checkpoint beat the old one.** On the demo's rows here; turn your own
+`lerobot-eval` output, inspect-robots logs or CSV into rows with `relia import` (below).
+
+```bash
+relia compare relia-demo/current relia-demo/candidate   # paired verdict with its 95% interval
+relia gate relia-demo/current relia-demo/candidate   # for CI: exit 1 only on a clear regression
+relia report relia-demo/current relia-demo/candidate --markdown   # a card for a PR or model card
+```
+
+## All commands
 
 Every command below works after `pip install relia-robotics` (Python 3.12 or newer, no GPU)
 unless its section says it needs the simulator extra, `pip install "relia-robotics[sim]"`, which
@@ -87,6 +122,9 @@ relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
 relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also any CSV (--policy-col, --score-col)
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
+relia report runs/act/episodes.jsonl --out report.html --published act=0.83
+relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR
+relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
 ```
 
 In another repository's CI, the composite Action runs `relia gate` and fails the job only on a
@@ -132,9 +170,6 @@ relia check --policy lerobot/act_aloha_sim_transfer_cube_human --env aloha \
   --task AlohaTransferCube-v0   # 2 episodes, known traps, how long a full run takes here
 relia run --policy lerobot/act_aloha_sim_transfer_cube_human --env aloha \
   --task AlohaTransferCube-v0 --name act --out runs/act --n 200 --n-stress 40
-relia report runs/act/episodes.jsonl --out report.html --published act=0.83
-relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR
-relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
 relia race --a <current policy> --b <candidate> --env aloha --task AlohaTransferCube-v0 \
   --out runs/race --max 500    # stops when the paired evidence decides
 relia pick --policy <ckpt 20k> --policy <ckpt 40k> --policy <ckpt 60k> --env aloha \
@@ -174,44 +209,29 @@ How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting a vulnerability
 
 ## How it works
 
-| Module | Job |
-|---|---|
-| `run.py` | lerobot's own `rollout()` over seeded batches; one row per episode, clips for failures |
-| `perturb.py` | stress axes as wrappers at the observation/action boundary; severity 0 is a no-op |
-| `stats.py` | Wilson and Newcombe intervals, exact McNemar, episodes needed, verdicts, an anytime-valid paired test |
-| `taxonomy.py` | failure labels from reward stages, per task, as data |
-| `report.py` | the HTML report, rebuilt from rows alone |
-| `gate.py` | CI check: fails only on a clear regression, corrected for many cells |
-| `race.py` | runs two policies batch by batch on shared seeds until the paired test decides |
-| `setup.py` | records the code, versions, device and batch behind every row |
-| `verify.py` | reruns a sample of stored batches and checks every row reproduces |
-| `preflight.py` | checks a lerobot-eval command and checkpoint config for known setup traps |
-| `race_eval.py` | runs two lerobot-eval commands chunk by chunk until the paired test decides |
-| `importer.py` | turns lerobot-eval output or inspect-robots logs into rows |
-| `inspect_plugin.py` | the `relia` analyzer for `inspect-robots analyze`, on logs re-scored from their annotations |
-| `real.py` | real-robot pairs: a fresh placement per pair, balanced order, a person marks success |
-| `pick.py` | several checkpoints on shared seeds; drops each as soon as another clearly beats it |
-| `drift.py` | after deployment: an anytime-valid alarm when the success rate drops below its baseline |
-| `robot_check.py` | checks a policy's cameras, sizes and joints against the robot before a session |
-| `view_check.py` | a live frame vs the training frames: camera shift, tilt, zoom and light on relia's stress scale |
-| `so101_sim.py` | a simulated SO-101 with the real follower's names and units, boxes at relia's placements |
-| `so101_demo.py` | scripted picks on the simulated SO-101, recorded as a LeRobot dataset |
-| `lerobot_robot.py` | drives any lerobot robot (SO-101, or SimRobot for a simulator) with a policy |
-| `check.py` | first-run checks: traps such as a VLA without an instruction, and a time estimate |
-| `fastsim.py` | simulator speed-ups that leave rows bit-identical (ALOHA: render only the camera used) |
-| `review.py` | local page to confirm or relabel failure labels; feeds rule accuracy |
+| Folder | Job | Modules |
+|---|---|---|
+| `core/` | rows, statistics, failure labels, reports and gates | `stats.py` (Wilson and Newcombe intervals, exact McNemar, episodes needed, an anytime-valid paired test), `report.py` (the HTML report and card, rebuilt from rows alone), `gate.py` (fails only on a clear regression, corrected for many cells), `rank.py` (rank ranges for 3+ policies), `drift.py` (an anytime-valid alarm when success drops after deployment), `taxonomy.py` (failure labels from reward stages, per task, as data), `store.py` (one row per episode), `setup.py` (the code, versions, device and batch behind every row), `importer.py` (lerobot-eval output, inspect-robots logs and CSVs into rows), `inspect_plugin.py` (the `relia` analyzer for `inspect-robots analyze`), `review.py` (confirm or relabel failures), `check.py` (first-run traps and a time estimate), `demo.py` (the synthetic demo), `axes.py`, `envelope.py`, `ui.py` |
+| `checks/` | before a run: is the setup what the policy was trained on? | `guard.py` (runs the checks, then starts your command only if they pass; `--save-ref`/`--ref` snapshots), `calibration.py` (joints against the recorded calibration), `camera.py` (reads frames from files or a camera, waiting for exposure to settle), `view_check.py` (camera shift, tilt, zoom and light on relia's stress scale; covered or blank frames), `robot_check.py` (a policy's cameras, sizes and joints against the robot), `preflight.py` (known traps in a lerobot-eval command and checkpoint config), `demos.py` (contradictory or cut-off demos), `dataset_stats.py` (dataset metadata without lerobot) |
+| `sim/` | running policies in simulators, under stress | `run.py` (lerobot's own `rollout()` over seeded batches, clips for failures), `perturb.py` (stress axes at the observation/action boundary; severity 0 is a no-op), `fastsim.py` (speed-ups that leave rows bit-identical), `so101_sim.py` (a simulated SO-101 with the real follower's names and units), `so101_demo.py` (scripted picks recorded as a LeRobot dataset), `scripted.py`, `pose.py`, `clips.py` |
+| `robot/` | real robots through lerobot | `lerobot_robot.py` (drives any lerobot robot, SO-101 or SimRobot, with a policy), `migrate.py` (old Hub checkpoints to lerobot 0.7's format) |
+| `races/` | head-to-heads that stop when the answer is clear | `race.py` (two policies batch by batch on shared seeds), `race_eval.py` (two lerobot-eval commands chunk by chunk), `pick.py` (several checkpoints; drops each once beaten), `real.py` (real-robot pairs: a fresh placement per pair, a person marks success), `verify.py` (reruns stored batches and checks every row reproduces) |
 
-The core (stats, taxonomy, store, report) has no torch dependency; `scripts/gate.sh` runs lint,
-format and tests, and CI runs the same script.
-`scripts/local-ci.sh [--sim]` runs CI's checks in a clean Linux container (Docker) from a clone
-of HEAD; GitHub runs the sim job weekly and by hand ([ADR-006](docs/adr/006-ci-within-the-free-allowance.md)).
+`cli.py` holds the commands. `core/` and `checks/` import no torch or lerobot, so everything
+above the simulator extra works on a plain install; `tests/test_layout.py` enforces that and the
+import rules between folders. `scripts/gate.sh` runs lint, format and tests, and CI runs the same
+script. `scripts/local-ci.sh [--sim]` runs CI's checks in a clean Linux container (Docker) from a
+clone of HEAD; GitHub runs the sim job weekly and by hand
+([ADR-006](docs/adr/006-ci-within-the-free-allowance.md)).
 
 ## Status
 
-Runs ALOHA (ACT, SmolVLA) and PushT (Diffusion) itself, and judges `lerobot-eval` output from
-any benchmark (LIBERO: 2,400 SmolVLA episodes) and inspect-robots logs; results in
-`docs/findings.md`. Decisions: `docs/adr/`. Head to head with `lerobot-eval`:
-`docs/competitive-benchmark.md`.
+On PyPI as `relia-robotics` (0.1.4). Pre-run checks: `guard` (calibration, camera view, robot
+inputs, eval command), `check-demos --stats-only` and `check-eval`. Judges `lerobot-eval` output
+from any benchmark (LIBERO: 2,400 SmolVLA episodes), inspect-robots logs (also as an inspect-robots
+analyzer) and CSVs. Runs ALOHA (ACT, SmolVLA), PushT (Diffusion) and a simulated SO-101 itself.
+Results: [docs/findings.md](docs/findings.md). Decisions: `docs/adr/`. Head to head with
+`lerobot-eval`: `docs/competitive-benchmark.md`.
 
 ## License
 
