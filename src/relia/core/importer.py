@@ -468,11 +468,17 @@ def _vla_eval_unfinished(con, eval_id: str) -> int:
     return 0
 
 
-def _vla_eval_ok(e: dict) -> bool:
+def _vla_eval_ok(e: dict, task: str) -> bool:
     m = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
     v = m.get("success")
     if isinstance(v, bool | int | float):
         return bool(v >= 1) if not isinstance(v, bool) else v
+    if e.get("status") is None and not e.get("failure_reason"):
+        # an aggregate episode keeps no status: without metrics.success there is no outcome
+        raise ValueError(
+            f"episode {e.get('episode_id')} of {task!r} has no success metric "
+            f"(metrics: {', '.join(m) or 'none'}), so its outcome can't be read"
+        )
     return e.get("status") == "success" and not e.get("failure_reason")
 
 
@@ -492,7 +498,7 @@ def _vla_eval_rows(eps, run, policy, bench, meta, partial) -> list[store.Episode
         if key in seen:
             raise ValueError(f"episode {key[1]} of {name!r} appears twice: can't pair it")
         seen.add(key)
-        ok = _vla_eval_ok(e)
+        ok = _vla_eval_ok(e, name)
         reason = e.get("failure_reason")
         rows.append(
             store.Episode(

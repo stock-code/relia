@@ -204,3 +204,12 @@ def test_cli_corrupt_sqlite_exits_2(tmp_path, capsys):
     bad = tmp_path / "recording-x.sqlite"
     bad.write_bytes(b"SQLite format 3\x00" + b"\x00" * 50)
     assert main(["import", str(bad), "--name", "r", "--out", str(tmp_path / "o")]) == 2
+
+
+def test_aggregate_without_a_success_metric_is_refused_not_read_as_failures(tmp_path):
+    body = {"benchmark": "calvin", "tasks": [
+        {"task": "t", "episodes": [{"episode_id": 0, "metrics": {"chain_len": 3}}]}]}  # fmt: skip
+    path = tmp_path / "calvin_aggregate.json"
+    path.write_text(json.dumps(body))
+    with pytest.raises(ValueError, match="no success"):
+        import_vla_eval(path, "r")
