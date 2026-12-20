@@ -201,8 +201,11 @@ def blank(v: View) -> bool:
     if not (v.live_grey and v.ref_grey):
         return False
     (mean, std), (ref_mean, ref_std) = v.live_grey, v.ref_grey
-    no_picture = mean < BLANK_MEAN or std < BLANK_STD or mean < BLANK_SHARE * ref_mean
-    return no_picture and ref_mean >= PICTURE_MEAN and ref_std >= PICTURE_STD
+    if mean < BLANK_MEAN or std < BLANK_STD:
+        return True  # black or flat: any reference --save-ref accepts has more picture than this
+    # Much darker than the reference (a covered lens with the gain turned up): only said when the
+    # reference is well lit, so a dim but real scene is still compared, not called covered.
+    return mean < BLANK_SHARE * ref_mean and ref_mean >= PICTURE_MEAN and ref_std >= PICTURE_STD
 
 
 def check_view(v: View) -> list[Warning_]:
