@@ -70,6 +70,7 @@ relia guard --calibration <calibration.json> --calibration-ref <recorded.json> -
   -- lerobot-record <your flags>   # all checks first; your command starts only if they pass (exit 1 if not)
 relia guard --save-ref setup --calibration <calibration.json> --capture 0   # after recording: keep both as the baseline
 relia guard --ref setup --calibration <calibration.json> --capture 0 -- <your command>   # each session: compare with it
+relia guard --save-ref setup --capture front=0 --capture wrist=1   # several cameras: name each; --ref then checks every one (view (front), view (wrist))
 relia replay-scripted --robot so101 --port <port> --out runs/scripted-arm  # setup check, no policy
 relia race-real --a <current> --b <candidate> --task "cube into bin" --out runs/cube \
   --robot so101 --port /dev/tty.usbmodem1 --camera front=0 --demos <training dataset>   # real arm: view checked first; you place and mark (--sheet sheet.html: printable grid)
