@@ -457,7 +457,12 @@ def cmd_drift(args) -> int:
 
 
 def cmd_check_robot(args) -> int:
-    return 0 if _robot_checks(args.policy, args.camera, args.rename_map or "") else 1
+    try:
+        _cameras(args.camera)  # a bad --camera is bad input, said before anything loads
+        return 0 if _robot_checks(args.policy, args.camera, args.rename_map or "") else 1
+    except (OSError, ValueError) as exc:
+        print(f"relia: check-robot: {exc}", file=sys.stderr)
+        return 2
 
 
 def cmd_check_calibration(args) -> int:
@@ -684,6 +689,9 @@ def cmd_import(args) -> int:
     from relia.core import store
     from relia.core.importer import import_eval
 
+    if not Path(args.path).exists():
+        print(f"Not imported: {args.path} not found")
+        return 2
     out = Path(args.out) / "episodes.jsonl"
     if out.exists() and not args.append:
         print(f"{out} already has rows; pick a new --out, or --append another chunk")
@@ -2139,7 +2147,9 @@ def main(argv: list[str] | None = None) -> int:
     cv.add_argument("--camera", help="dataset camera to compare (default: front, or the only one)")
     live = cv.add_mutually_exclusive_group(required=True)
     live.add_argument("--image", help="a live frame saved as an image, arm at rest")
-    live.add_argument("--capture", type=int, help="OpenCV camera index to grab a live frame from")
+    live.add_argument(
+        "--capture", help="OpenCV camera index, device path or video file to grab a live frame from"
+    )
     cv.add_argument("--episodes", type=int, default=20, help="training episodes to compare with")
     cv.set_defaults(fn=cmd_check_view)
 

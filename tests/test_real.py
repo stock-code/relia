@@ -191,7 +191,10 @@ def test_a_fake_robot_session_is_never_reported_as_a_real_result(tmp_path):
     notice = "Fake robot: outcomes drawn at random by `relia race-real --robot fake`"
     assert notice in markdown_card(files)
     page = write_report(files, tmp_path / "r.html").read_text()
-    assert notice in page and "real-robot" not in page
+    html_notice = notice.replace(
+        "`relia race-real --robot fake`", "<code>relia race-real --robot fake</code>"
+    )
+    assert html_notice in page and "real-robot" not in page
     assert sim_vs_arm({f: store.read(f) for f in files}) == []
 
 

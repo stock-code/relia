@@ -4,6 +4,7 @@ are imported only inside the functions that need them, so importing this module 
 
 from __future__ import annotations
 
+import re
 import sys
 
 
@@ -11,10 +12,13 @@ def parse_cameras(specs: list[str] | None) -> dict[str, tuple[str, tuple[int, in
     """--camera NAME=INDEX[:WIDTHxHEIGHT] (default 640x480) -> {name: (index, (w, h))}."""
     out = {}
     for spec in specs or []:
-        name, rest = spec.split("=", 1)
-        index, _, size = rest.partition(":")
-        w, h = (int(v) for v in (size or "640x480").lower().split("x"))
-        out[name] = (index, (w, h))
+        m = re.fullmatch(r"([^=]+)=([^:]+)(?::(\d+)x(\d+))?", spec.strip(), re.IGNORECASE)
+        if not m:
+            raise ValueError(
+                f"--camera {spec!r}: expected NAME=INDEX[:WIDTHxHEIGHT], e.g. front=0:640x480"
+            )
+        name, index, w, h = m.groups()
+        out[name] = (index, (int(w or 640), int(h or 480)))
     return out
 
 
