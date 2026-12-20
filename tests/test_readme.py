@@ -5,22 +5,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+COMMANDS = (ROOT / "docs/commands.md").read_text(encoding="utf-8")
 
 
 def test_no_placeholders():
     assert "<this repo>" not in README
-    assert "uses: stock-code/relia@main" in README
+    assert "uses: stock-code/relia@main" in README and "uses: stock-code/relia@main" in COMMANDS
 
 
-def test_relative_links_resolve():
-    links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", README)
-    local = [x for x in links if not re.match(r"[a-z]+:", x)]
-    assert local, "no relative links found"
-    missing = [x for x in local if not (ROOT / x).exists()]
+def test_links_work_on_pypi_too():
+    # PyPI renders this README as the project page and can't resolve relative paths (0.1.4's
+    # LICENSE and action.yml links were broken there): link files by their full GitHub URL.
+    links = re.findall(r"\]\(([^)]+)\)", README)
+    relative = [x for x in links if not re.match(r"(https?:|#)", x)]
+    assert not relative, relative
+    blob = "https://github.com/stock-code/relia/blob/main/"
+    raw = "https://raw.githubusercontent.com/stock-code/relia/main/"
+    ours = [x.split("#")[0] for x in links if x.startswith((blob, raw))]
+    assert ours, "no links to repo files found"
+    missing = [x for x in ours if not (ROOT / x.removeprefix(blob).removeprefix(raw)).exists()]
     assert not missing, missing
     for doc in ("CONTRIBUTING.md", "SECURITY.md", "skills/relia/SKILL.md", "docs/findings.md",
                 "docs/real-robot.md", "action.yml", "LICENSE"):  # fmt: skip
-        assert f"]({doc})" in README, doc
+        assert f"]({blob}{doc})" in README, doc
+    assert f"]({raw}docs/assets/demo-report.png)" in README
 
 
 def test_browser_tools_and_grouped_commands():
@@ -35,7 +43,7 @@ def test_browser_tools_and_grouped_commands():
         "Verify and review",
     )
     for group in groups:
-        assert f"### {group}" in README, group
+        assert f"\n## {group}\n" in COMMANDS, group
 
 
 def test_no_stale_private_repo_comments():
@@ -50,7 +58,7 @@ def test_commands_are_written_for_a_pip_install():
 
 def test_commands_that_need_no_extra_come_first():
     # The zero-GPU commands (pip install relia-robotics, Python 3.12+) before the [sim] ones.
-    order = [README.index(f"### {g}") for g in (
+    order = [COMMANDS.index(f"\n## {g}\n") for g in (
         "Audit datasets and eval commands",
         "Compare, rank and gate in CI",
         "Real robot (SO-101)",
@@ -64,25 +72,85 @@ def test_front_door_has_the_pypi_badge_and_a_real_demo_screenshot():
     shot = ROOT / "docs/assets/demo-report.png"
     assert shot.exists() and shot.stat().st_size < 250_000
     assert shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    top = README[: README.index("## Quickstart")]
-    assert "](docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
+    top = README[: README.index("## Install")]
+    assert "docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
 
 
-def test_quickstart_names_three_jobs_before_the_full_command_list():
-    quick = README[README.index("## Quickstart") : README.index("### Audit datasets")]
-    for job in ("relia guard --save-ref", "relia check-demos", "relia compare"):
-        assert job in quick, job
+def _getting_started():
+    return README[: README.index("## Documentation")]
+
+
+def test_the_first_line_says_plainly_what_relia_is():
+    first = README.split("\n\n")[2]  # after the title and the badges
+    assert "command-line tool" in first and "LeRobot" in first
+
+
+def test_install_works_on_a_mac_with_homebrew_python():
+    # A bare `pip install` into Homebrew's Python is refused (externally managed environment).
+    install = README[README.index("## Install") : README.index("## Try it")]
+    assert "uv tool install relia-robotics" in install and "python3 -m venv" in install
+
+
+def test_getting_started_jobs_cover_the_main_uses_in_plain_order():
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
+    for cmd in ("relia compare", "relia check-eval", "relia check-demos", "relia guard"):
+        assert cmd in jobs, cmd
+    # The robot job comes last: three jobs need no robot.
+    assert jobs.index("relia guard") > jobs.index("relia check-demos")
+
+
+def test_flags_newer_than_the_pypi_release_say_how_to_get_them():
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
+    assert "--save-ref" in jobs
+    assert "uv tool install relia-robotics --with opencv-python --with pillow" in jobs
+    assert "0.1.5 or newer" in jobs
+
+
+def test_the_calibration_placeholder_says_where_the_file_is():
+    assert "~/.cache/huggingface/lerobot/calibration/robots/" in _getting_started()
+
+
+def test_getting_started_has_no_unexplained_jargon_or_long_lines():
+    text = _getting_started()
+    for word in ("anytime-valid", "family-wise", "near-zero std", "cells", "McNemar"):
+        assert word not in text, word
+    for block in text.split("```")[1::2]:
+        if block.startswith("text"):
+            continue  # printed output, quoted as relia prints it
+        for line in block.splitlines():
+            assert len(line) <= 100, line
+
+
+def test_the_full_command_list_lives_in_the_docs_and_each_job_links_to_it():
+    # Like LeRobot's README: each feature shows one example and links to the reference.
+    assert "relia race-eval" not in README and "relia race-eval" in COMMANDS
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
+    for anchor in ("compare-rank-and-gate-in-ci", "audit-datasets-and-eval-commands",
+                   "real-robot-so-101", "evaluate-and-stress-test"):  # fmt: skip
+        assert f"docs/commands.md#{anchor})" in jobs, anchor
+    for heading in ("Compare, rank and gate in CI", "Audit datasets and eval commands",
+                    "Real robot (SO-101)", "Evaluate and stress-test"):  # fmt: skip
+        assert f"\n## {heading}\n" in COMMANDS, heading
+
+
+def test_the_commands_page_links_resolve():
+    import re
+
+    for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", COMMANDS):
+        if not re.match(r"[a-z]+:", link):
+            assert (ROOT / "docs" / link).exists(), link
 
 
 def test_report_is_listed_with_the_commands_that_need_no_extra():
-    core = README[README.index("### Compare, rank and gate") : README.index("### Real robot")]
-    sim = README[README.index("### Evaluate and stress-test") : README.index("### Verify")]
+    core = COMMANDS[COMMANDS.index("## Compare, rank and gate") : COMMANDS.index("## Real robot")]
+    sim = COMMANDS[COMMANDS.index("## Evaluate and stress-test") : COMMANDS.index("## Verify")]
     assert "relia report" in core and "relia report" not in sim
 
 
 def test_the_module_table_matches_the_folders():
-    """After the folder layout (core, checks, sim, robot, races), every module is in its row."""
-    table = README[README.index("## How it works") : README.index("## Status")]
+    """CONTRIBUTING's code layout lists every module of every folder, so it can't go stale."""
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    table = contributing[contributing.index("## Code layout") :]
     rows = {m.group(1): m.group(0) for m in re.finditer(r"^\| `(\w+)/` \|.*$", table, re.M)}
     src = ROOT / "src/relia"
     folders = sorted(p.name for p in src.iterdir() if (p / "__init__.py").exists())
@@ -92,3 +160,9 @@ def test_the_module_table_matches_the_folders():
             if mod.name != "__init__.py":
                 assert f"`{mod.name}`" in rows[folder], f"{folder}/{mod.name}"
     assert "`core/` and `checks/` import no torch or lerobot" in table  # tests/test_layout.py
+
+
+def test_the_readme_is_for_users_and_leaves_the_code_layout_to_contributing():
+    for dev in ("tests/test_layout.py", "local-ci.sh", "`cli.py`", "| Folder |"):
+        assert dev not in README, dev
+    assert "/CONTRIBUTING.md)" in README[README.index("## Contribute") :]
