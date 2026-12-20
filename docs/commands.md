@@ -34,7 +34,7 @@ relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --
 relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says if paired; --shared pairs on the seeds both share
 relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit 1 on a clear regression
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
-relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also any CSV (--policy-col, --score-col)
+relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also evaluation outputs (relia rank ckpt20k/ ckpt40k/ ckpt60k/) or one scores CSV (--policy-col, --score-col)
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
 relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR

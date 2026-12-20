@@ -864,8 +864,8 @@ def cmd_relabel(args) -> int:
 
 
 def cmd_rank(args) -> int:
-    from relia.core import store
     from relia.core.demo import notices
+    from relia.core.importer import load_rows, run_names
     from relia.core.rank import from_csv, from_episodes, rank
 
     def bad(msg: str) -> int:
@@ -874,21 +874,26 @@ def cmd_rank(args) -> int:
         print(f"relia: {msg}", file=sys.stderr)
         return 2
 
+    if bool(args.policy_col) != bool(args.score_col):
+        return bad("a scores CSV needs both --policy-col and --score-col")
     trials, skipped, runs = [], 0, []
-    for path in map(Path, args.rows):
+    paths = [Path(r) for r in args.rows]
+    for path, name in zip(paths, run_names(paths), strict=True):
         try:
-            if path.suffix == ".csv":
-                if not args.policy_col or not args.score_col:
-                    return bad(f"{path}: a CSV needs --policy-col and --score-col")
+            if path.suffix.lower() == ".csv" and args.policy_col:  # many policies in one CSV
                 t, s = from_csv(
                     path, args.policy_col, args.score_col, args.group_col, args.slot_col
                 )
                 trials, skipped = trials + t, skipped + s
-            else:
-                runs.append(store.read(path))
-                trials += from_episodes(runs[-1])
+            else:  # rows, or one policy's evaluation output (a per-episode CSV included)
+                rows, said = load_rows(path, name)
+                for note in said:
+                    print(f"note: {note}", file=sys.stderr)
+                runs.append(rows)
+                trials += from_episodes(rows)
         except (OSError, ValueError, KeyError) as exc:
             return bad(f"{path}: can't read it ({exc})")
+    assumed = any(e.params.get("seed_assumed") for rows in runs for e in rows)
     if len({t.policy for t in trials}) < 2:
         return bad("rank needs 2 or more policies")
     r = rank(trials, seed=args.seed)
@@ -903,6 +908,7 @@ def cmd_rank(args) -> int:
                      for i, p in enumerate(r.rows, 1)],
             "clearly_ahead": sum(seps), "total_pairs": len(seps), "paired": r.paired,
             "same_groups": r.same_groups, "skipped": skipped, "notices": notices(runs),
+            "seeds_assumed": assumed,
         }))  # fmt: skip
         return 0
     width = max(len(p.policy) for p in r.rows)
@@ -926,7 +932,10 @@ def cmd_rank(args) -> int:
         f"Clearly ahead of the next one: {sum(seps)} of {len(seps)} (each pair at 95% on its own)."
     )
     print(
-        "Resampled by shared slots (paired)."
+        "Resampled by episode order (paired): a run recorded no seeds, so this assumes every "
+        "run used the same lerobot-eval --seed."
+        if r.paired and assumed
+        else "Resampled by shared slots (paired)."
         if r.paired
         else "Trials resampled per policy within each task; assumes they are independent "
         "(rig or day effects would widen these)."
@@ -2160,7 +2169,12 @@ def main(argv: list[str] | None = None) -> int:
     g.set_defaults(fn=cmd_gate)
 
     rk = sub.add_parser("rank", help="rank 3+ policies: rank ranges, and which gaps are real")
-    rk.add_argument("rows", nargs="+", help="episodes.jsonl files or run folders, or a .csv")
+    rk.add_argument(
+        "rows",
+        nargs="+",
+        help="one per policy: rows or an evaluation output (as compare); or a "
+        "scores CSV with --policy-col and --score-col",
+    )
     rk.add_argument("--policy-col", action="append", help="CSV: policy column (repeat to join)")
     rk.add_argument("--score-col", help="CSV: score column, 0 to 1 or true/false")
     rk.add_argument("--group-col", help="CSV: task column; trials resample within it")

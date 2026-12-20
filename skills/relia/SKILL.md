@@ -71,7 +71,7 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   reporting that don't change this run's number, and don't count as warnings).
 - `relia rank A B ... --json`: `rows` (`rank`, `policy`, `n`, `mean`, `ci`, `rank_range`,
   `separated`, `gap_ci`), `clearly_ahead`, `total_pairs`, `paired`, `same_groups`, `skipped`,
-  `notices`.
+  `notices`, `seeds_assumed` (a lerobot-eval run recorded no seeds: pairing is by episode order).
 - `relia check-demos DATASET --json`: the dataset check, episode indices included.
 - Errors with `--json` print `{"verdict": "error", "exit_code": 2, "error": "..."}` on stdout.
 
