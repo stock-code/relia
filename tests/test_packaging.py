@@ -80,7 +80,7 @@ def test_installs_on_python_313_and_314():
 
 
 def test_agent_skill_names_the_pypi_install():
-    assert "pip install relia-robotics" in (ROOT / "skills" / "relia" / "SKILL.md").read_text()
+    assert "uv tool install relia-robotics" in (ROOT / "skills" / "relia" / "SKILL.md").read_text()
 
 
 def test_python_314_gets_a_numpy_with_wheels():

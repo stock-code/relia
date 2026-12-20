@@ -7,8 +7,9 @@ description: Evaluate, compare and gate LeRobot / SO-101 robot policies and audi
 
 relia measures robot policies the way a careful reviewer would: every success rate is k/n with
 a 95% interval, two policies are compared on the same seeds (paired), and a race stops as soon
-as the difference is clear. Install it with `pip install relia-robotics` (Python 3.12+) and run
-`relia <command>`, or `uv run relia <command>` from a checkout.
+as the difference is clear. Install it with `uv tool install relia-robotics` (Python 3.12+;
+`uv tool install "relia-robotics[camera]"` adds OpenCV for live camera checks, `[sim]` the
+simulators) and run `relia <command>`, or `uv run relia <command>` from a checkout.
 
 ## Which command, when
 
@@ -16,19 +17,23 @@ as the difference is clear. Install it with `pip install relia-robotics` (Python
 |---|---|---|
 | Before training on a dataset | `relia check-demos <dataset> --camera all` (`--json` for data; one camera with `--camera <name>`) | 0 clean, 1 contradictory demos on any camera, most demos end mid-motion, or a metadata trap, 2 bad input |
 | Comparing two datasets of one task | `relia check-demos <a> --compare <b> --json` | as above |
-| A dataset's metadata, without lerobot (any Python 3.12+) | `relia check-demos <dataset> --stats-only --json`: near-zero std (lerobot #5289), features without stats (#5719), NaN/Inf/negative std/min above max | 0 clean, 1 a trap, 2 bad input or the Hub unreachable |
+| A dataset's metadata, without lerobot (any Python 3.12+) | `relia check-demos <dataset> --stats-only --json`: near-zero std (lerobot #5289), features without stats (#5719), NaN/Inf/negative std/min above max, bad or flat q01/q99 quantiles (#5716), malformed feature names (#5551), stats of the wrong shape, single-frame episodes (#5333), missing or blank camera stats. The full check runs the same audit (`metadata_findings` in its JSON) | 0 clean, 1 a trap, 2 bad input or the Hub unreachable |
 | Before an eval with lerobot-eval | `relia check-eval "<lerobot-eval command>" --strict --json` | 0 nothing found, 1 a known trap (only with `--strict`; notes, such as lerobot #5755 and #5549, never fail it), 2 bad input |
-| Before a real-arm session | `relia check-robot`, `relia check-calibration` (`--against <recorded.json>`: compare with the calibration the demos were recorded with, any arm), `relia check-view <dataset> --capture 0` | 0 pass, 1 a warning (check-view: 2 bad input or no sim extra) |
-| Every session, automatically | `relia guard --calibration <json> --calibration-ref <recorded json> --ref-image ref.png --capture 0 -- <your command>` (a live frame of another size is resized; also `--policy`, `--eval-cmd`; `--force` overrides; no command: a gate; `--json` when nothing starts). Simpler: after recording, `relia guard --save-ref <dir> --calibration <json> --capture 0` keeps both as a snapshot (never replaced without `--force`), then `relia guard --ref <dir> --calibration <json> --capture 0 -- <your command>` each session. A covered, dark or blank frame gets one plain warning | the command's own code when it starts; 1 a check blocked it; 2 bad input |
-| Rows from elsewhere (lerobot-eval, inspect-robots, a CSV) | `relia import <path> --name <run> --out <dir>` | 0, 2 bad input |
+| Before a real-arm session | `relia check-robot`, `relia check-calibration <json>` (or `auto`: the only calibration lerobot saved; or a robot id such as `follower`; `--against <recorded.json>`: compare with the calibration the demos were recorded with, any arm), `relia check-view <dataset> --capture 0`, and before the first scripted pick `relia check-pose --out <dir>` then `relia replay-scripted --out <dir>` | 0 pass, 1 a warning (check-view: 2 bad input or no sim extra) |
+| Every session, automatically | `relia guard --calibration <json> --calibration-ref <recorded json> --ref-image ref.png --capture 0 -- <your command>` (a live frame of another size is resized; also `--policy`, `--eval-cmd`; `--force` overrides; no command: a gate; `--json` when nothing starts). Simpler: after recording, `relia guard --save-ref <dir> --calibration <json> --capture 0` keeps both as a snapshot (never replaced without `--force`), then `relia guard --ref <dir> --calibration <json> --capture 0 -- <your command>` each session. `--calibration auto` or a robot id works here too. Several cameras: name each, `--capture front=0 --capture wrist=1`, with both `--save-ref` and `--ref`. A covered, dark or blank frame gets one plain warning | the command's own code when it starts; 1 a check blocked it; 2 bad input |
+| Rows from elsewhere (lerobot-eval, inspect-robots, AI2 vla-evaluation-harness `.sqlite` or `*_aggregate.json`, a CSV) | `relia import <path> --name <run> --out <dir>` (`--benchmark <name>` picks one benchmark of a multi-benchmark harness recording) | 0, 2 bad input or no episodes |
 | inspect-robots logs, without leaving inspect-robots | `inspect-robots analyze relia <log.json>... --json --out <dir>` (writes `reliability-card.md`; operator re-judgements count) | inspect-robots' own |
 | Is B better than A (rows exist) | `relia compare <a rows> <b rows> --json` | 0 verdict printed, 2 no shared cell or bad input |
 | Several checkpoints, same seeds | `relia pick`, `relia rank --json` | 0, 2 bad input |
-| Two policies, run until clear | `relia race` (sim), `relia race-real` (an arm, with a person) | 0, 2 bad input |
+| Two policies, run until clear | `relia race` (sim), `relia race-eval` (two lerobot-eval commands), `relia race-real` (an arm, with a person) | 0, 2 bad input |
+| First run of a policy in sim | `relia check --policy <ckpt> --env <env> --task <task>` (loads it, runs 2 episodes, checks known traps, estimates the time) | 0, 2 bad input |
+| Run one policy through stress cells | `relia run --policy <ckpt> --env <env> --task <task> --name <run> --out <dir>` | 0, 2 bad input |
+| Scripted demos on the simulated SO-101 | `relia sim-demos --out <dir>` | 0, 2 bad input |
 | CI: block a regression | `relia gate <main rows> <candidate rows> --json` | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
 | Do stored rows still reproduce | `relia verify <rows> --batches 10` | 0 reproduced, 1 some differ, 2 bad input |
 | After deployment | `relia drift <rows> --baseline <run> --json` | 0 no alarm, 1 alarm, 2 bad input |
 | A page to share | `relia report <rows...>`, or `--markdown` for a card | 0, 2 bad input |
+| Check failure labels | `relia review <run>` (a local page; a person confirms or relabels), `relia relabel <episodes.jsonl>` (recompute from stored rewards) | 0, 2 bad input |
 
 For `compare`, `gate` and `drift`, exit 1 only ever means a measured result (gate: a clear
 regression; drift: an alarm),
