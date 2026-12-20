@@ -223,3 +223,16 @@ def test_imports_without_inspect_robots_and_registers_its_entry_point():
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text())
     eps = meta["project"]["entry-points"]["inspect_robots.analyzers"]
     assert eps == {"relia": "relia.core.inspect_plugin:ReliaAnalyzer"}
+
+
+def test_ci_runs_the_analyzer_inside_released_inspect_robots():
+    """The tests here use stand-ins; CI also runs relia inside inspect-robots as released."""
+    import os
+
+    wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    job = wf[wf.index("  inspect-robots:") :]
+    assert '"inspect-robots>=1.0.0"' in job and "scripts/inspect-robots-smoke.sh" in job
+    script = ROOT / "scripts" / "inspect-robots-smoke.sh"
+    assert os.access(script, os.X_OK)
+    text = script.read_text()
+    assert "inspect-robots analyze relia" in text and "reliability-card.md" in text
