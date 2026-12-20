@@ -36,6 +36,9 @@ relia = "relia.core.inspect_plugin:ReliaAnalyzer"
 # Heavy: torch + MuJoCo sims. CI installs it only for the sim job (.github/workflows/sim.yml); the core (stats, taxonomy, report) runs without it.
 # lerobot 0.7.0 pins numpy<2.3, so the simulators stay on Python 3.12-3.13.
 sim = ["lerobot[evaluation,pusht,aloha,diffusion,smolvla,feetech,hardware,viz]==0.7.0; python_version < '3.14'"]  # the SO-101: motors, teleop, recording
+# The camera checks (guard --capture/--ref-image/--save-ref, check-view): OpenCV opens the camera and
+# reads image files, Pillow is used for images when present. Either one reads a .png.
+camera = ["opencv-python>=4.8", "pillow>=10"]
 # LIBERO installs on Linux only (lerobot packaging); see docs/adr/001.
 libero = ["lerobot[evaluation,libero,smolvla,feetech,hardware,viz]==0.7.0; python_version < '3.14'"]
 

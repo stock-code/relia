@@ -54,8 +54,9 @@ For per-cell `relia pick` folders, give one path or glob per line; the `verdict`
 
 ## Real robot (SO-101)
 
-`check-robot`, `check-calibration` and `guard --calibration` need nothing extra; the camera
-checks need OpenCV and Pillow, and driving the arm needs `[sim]`.
+`check-robot`, `check-calibration` and `guard --calibration` need nothing extra; driving the arm
+needs `[sim]`. The camera checks need OpenCV: the `[camera]` extra from relia 0.1.6
+(`pip install "relia-robotics[camera]"`), or on 0.1.5 `--with opencv-python --with pillow`.
 
 ```bash
 relia check-robot --policy <checkpoint> --camera front=0 --camera wrist=1   # inputs it trained on?
