@@ -223,5 +223,17 @@ def test_a_dim_but_real_picture_is_not_called_covered():
     dim = perturb_image(ref, "brightness", {"factor": 0.4}, None)
     lines = [w.line() for w in check_view(compare_view(dim, ref))]
     assert lines and not any("covered" in x for x in lines)
-    flat_ref = np.full_like(ref, 3)  # a reference that is itself dark: no claim either way
-    assert not any("covered" in w.line() for w in check_view(compare_view(flat_ref, flat_ref)))
+    flat_ref = np.full_like(ref, 3)  # a reference that is itself dark: only that is said
+    lines = [w.line() for w in check_view(compare_view(flat_ref, flat_ref))]
+    assert len(lines) == 1 and "reference frame has no picture" in lines[0]
+
+
+def test_a_black_reference_says_so_instead_of_reading_noise():
+    """Seen on a real webcam: a black reference and a black live frame read as "23% darker", and
+    the next try as "moved 12%" and "106% brighter". Two frames with no picture compare nothing."""
+    rng = np.random.default_rng(2)
+    black = np.clip(rng.normal(2, 1, (96, 128, 3)), 0, 255).astype(np.uint8)
+    for live in (np.clip(rng.normal(4, 1, black.shape), 0, 255).astype(np.uint8), scene()):
+        warnings = check_view(compare_view(live, black))
+        assert len(warnings) == 1, [w.line() for w in warnings]
+        assert "reference" in warnings[0].line() and "no picture" in warnings[0].line()
