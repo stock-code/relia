@@ -183,9 +183,12 @@ lerobot's converter). A 13th set, also converted from v2.1, could not be read (i
 to decode in torchcodec); check-demos exited 2 with the error, as it does for any input it can't
 read.
 
-- **Exit 1 (contradictions, or at least half the demos cut off):** 0/12 sets (95% 0–24%). No
-  joint was flagged in any set; the highest shares were 7/75 and 7/80 demos, under the one-in-ten
-  line.
+- **Exit 1 (contradictions, or at least half the demos cut off):** on each set's first camera,
+  0/12 sets (95% 0–24%); the highest shares were 7/75 and 7/80 demos, under the one-in-ten line.
+  On every camera of every set, 1/24 runs (95% 1–20%) exited 1: one set's wrist camera put
+  wrist_roll far from its look-alikes in 12/75 demos (95% 9–26%), against 7/75 on the same set's
+  top camera. Look-alikes are found by the first frame, so the camera you pick changes which
+  demos count as alike; run check-demos on each camera the policy uses.
 - **Recording-timer note:** it fired on 2/12 sets, both where every demo that ends moving stops
   at the same length: 9/75 demos (95% 6–21%) at 748 steps (30 s at 25 fps), and 2/50 (95% 1–13%)
   at 599 steps in a set named for a 20 s limit. A set named for a 40 s limit stayed silent: every
