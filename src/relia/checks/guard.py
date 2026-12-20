@@ -3,6 +3,8 @@ each run only when asked for. Bad input raises ValueError; the CLI turns it into
 
 from __future__ import annotations
 
+import re
+
 from relia.checks.calibration import check_file
 from relia.checks.camera import CAMERA_EXTRA, grab_frame, read_frame, resize, write_image
 from relia.checks.robot_check import report_policies
@@ -115,6 +117,9 @@ def parse_captures(values: list[str] | None) -> list[tuple[str | None, str]]:
         name, sep, source = v.partition("=")
         if sep and not (name and source):
             raise ValueError(f"--capture {v}: write NAME=SOURCE, e.g. front=0")
+        if sep and not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            # the name becomes a file name in the snapshot (ref_<name>.npy)
+            raise ValueError(f"--capture {v}: a camera name is letters, digits, _ or - only")
         caps.append((name, source) if sep else (None, v))
     named = [n for n, _ in caps if n]
     if named and len(named) != len(caps):

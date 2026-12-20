@@ -118,3 +118,12 @@ def test_old_single_camera_snapshot_still_works(tmp_path, capsys):
     snap = tmp_path / "old"
     assert main(["guard", "--save-ref", str(snap), "--live-image", f]) == 0
     assert main(["guard", "--ref", str(snap), "--live-image", f]) == 0
+
+
+def test_a_camera_name_that_is_not_a_plain_word_is_refused(tmp_path, capsys):
+    f = _frame(tmp_path, "f")
+    snap = tmp_path / "snap"
+    for bad in ("cam/left", "../x", "a b"):
+        assert main(["guard", "--save-ref", str(snap), "--capture", f"{bad}={f}"]) == 2
+        assert "letters, digits" in capsys.readouterr().err
+    assert not snap.exists() and not (tmp_path / "x.npy").exists()
