@@ -23,8 +23,8 @@ git config core.hooksPath .githooks   # commit-message check
 
 ## Rules the code keeps
 
-- **Core stays light.** `relia.stats`, `taxonomy`, `store`, `report`, `gate` and `verify` import
-  without torch, lerobot or a simulator. Tests that need an extra use `pytest.importorskip`.
+- **Core stays light.** `core/` and `checks/` import without torch, lerobot or a simulator
+  (`tests/test_layout.py` checks it). Tests that need an extra use `pytest.importorskip`.
 - **Test first for bugs.** Add a test that fails without the fix, and quote its failure in the
   pull request.
 - **Every rate carries its sample size and a 95% interval** (`k/n`, Wilson), in output, docs and
@@ -33,6 +33,23 @@ git config core.hooksPath .githooks   # commit-message check
   regression, an alarm, a trap) and bad input is exit 2 with a `relia:` message, never 1. A few
   older commands still exit 1 on bad input; `skills/relia/SKILL.md` lists which keep the rule.
 - **No rollout outputs, clips, model weights or personal paths** in commits.
+
+## Code layout
+
+| Folder | Job | Modules |
+|---|---|---|
+| `core/` | rows, statistics, failure labels, reports and gates | `stats.py` (Wilson and Newcombe intervals, exact McNemar, episodes needed, an anytime-valid paired test), `report.py` (the HTML report and card, rebuilt from rows alone), `gate.py` (fails only on a clear regression, corrected for many cells), `rank.py` (rank ranges for 3+ policies), `drift.py` (an anytime-valid alarm when success drops after deployment), `taxonomy.py` (failure labels from reward stages, per task, as data), `store.py` (one row per episode), `setup.py` (the code, versions, device and batch behind every row), `importer.py` (lerobot-eval output, inspect-robots logs and CSVs into rows), `inspect_plugin.py` (the `relia` analyzer for `inspect-robots analyze`), `review.py` (confirm or relabel failures), `check.py` (first-run traps and a time estimate), `demo.py` (the synthetic demo), `axes.py`, `envelope.py`, `ui.py` |
+| `checks/` | before a run: is the setup what the policy was trained on? | `guard.py` (runs the checks, then starts your command only if they pass; `--save-ref`/`--ref` snapshots), `calibration.py` (joints against the recorded calibration), `camera.py` (reads frames from files or a camera, waiting for exposure to settle), `view_check.py` (camera shift, tilt, zoom and light on relia's stress scale; covered or blank frames), `robot_check.py` (a policy's cameras, sizes and joints against the robot), `preflight.py` (known traps in a lerobot-eval command and checkpoint config), `demos.py` (contradictory or cut-off demos), `dataset_stats.py` (dataset metadata without lerobot) |
+| `sim/` | running policies in simulators, under stress | `run.py` (lerobot's own `rollout()` over seeded batches, clips for failures), `perturb.py` (stress axes at the observation/action boundary; severity 0 is a no-op), `fastsim.py` (speed-ups that leave rows bit-identical), `so101_sim.py` (a simulated SO-101 with the real follower's names and units), `so101_demo.py` (scripted picks recorded as a LeRobot dataset), `scripted.py`, `pose.py`, `clips.py` |
+| `robot/` | real robots through lerobot | `lerobot_robot.py` (drives any lerobot robot, SO-101 or SimRobot, with a policy), `migrate.py` (old Hub checkpoints to lerobot 0.7's format) |
+| `races/` | head-to-heads that stop when the answer is clear | `race.py` (two policies batch by batch on shared seeds), `race_eval.py` (two lerobot-eval commands chunk by chunk), `pick.py` (several checkpoints; drops each once beaten), `real.py` (real-robot pairs: a fresh placement per pair, a person marks success), `verify.py` (reruns stored batches and checks every row reproduces) |
+
+`cli.py` holds the commands. `core/` and `checks/` import no torch or lerobot, so everything
+above the simulator extra works on a plain install; `tests/test_layout.py` enforces that and the
+import rules between folders. `scripts/gate.sh` runs lint, format and tests, and CI runs the same
+script. `scripts/local-ci.sh [--sim]` runs CI's checks in a clean Linux container (Docker) from a
+clone of HEAD; GitHub runs the sim job on every pull request that changes code
+([ADR-007](docs/adr/007-simulator-tests-on-every-pr.md)).
 
 ## Proposing a benchmark or robot adapter
 

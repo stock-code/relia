@@ -124,8 +124,9 @@ def test_report_is_listed_with_the_commands_that_need_no_extra():
 
 
 def test_the_module_table_matches_the_folders():
-    """After the folder layout (core, checks, sim, robot, races), every module is in its row."""
-    table = README[README.index("## How it works") : README.index("## Status")]
+    """CONTRIBUTING's code layout lists every module of every folder, so it can't go stale."""
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    table = contributing[contributing.index("## Code layout") :]
     rows = {m.group(1): m.group(0) for m in re.finditer(r"^\| `(\w+)/` \|.*$", table, re.M)}
     src = ROOT / "src/relia"
     folders = sorted(p.name for p in src.iterdir() if (p / "__init__.py").exists())
@@ -135,3 +136,9 @@ def test_the_module_table_matches_the_folders():
             if mod.name != "__init__.py":
                 assert f"`{mod.name}`" in rows[folder], f"{folder}/{mod.name}"
     assert "`core/` and `checks/` import no torch or lerobot" in table  # tests/test_layout.py
+
+
+def test_the_readme_is_for_users_and_leaves_the_code_layout_to_contributing():
+    for dev in ("tests/test_layout.py", "local-ci.sh", "`cli.py`", "| Folder |"):
+        assert dev not in README, dev
+    assert "](CONTRIBUTING.md)" in README[README.index("## How it works") :]
