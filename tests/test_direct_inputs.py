@@ -163,3 +163,13 @@ def test_gate_names_same_named_folders_apart(tmp_path, capsys):
     b = _lerobot(tmp_path / "new" / "eval", [True] * 20)
     assert main(["gate", str(a), str(b)]) == 0
     assert "new/eval vs old/eval" in capsys.readouterr().out
+
+
+def test_report_page_does_not_claim_shared_seeds_it_assumed(tmp_path):
+    a = _lerobot(tmp_path / "seed1100", [True] * 10)
+    b = _lerobot(tmp_path / "seed1080", [True] * 10)
+    out = tmp_path / "r.html"
+    assert main(["report", str(a), str(b), "--out", str(out)]) == 0
+    page = out.read_text()
+    assert "share seeds, so their comparisons are paired" not in page
+    assert "episode order" in page

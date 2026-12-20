@@ -877,7 +877,12 @@ def write_report(
     kind = "synthetic" if synthetic else kind
     sub = f"{total:,} {kind + ' ' if kind else ''}episodes. "
     sub += "Every rate shows its 95% interval and sample size."
-    if len(runs) > 1:
+    if len(runs) > 1 and any(e.params.get("seed_assumed") for v in runs.values() for e in v):
+        sub += (
+            " A run recorded no seeds, so comparisons pair episodes by episode order, assuming "
+            "every run used the same lerobot-eval --seed."
+        )
+    elif len(runs) > 1:
         sub += " Policies on the same task share seeds, so their comparisons are paired."
     body.append(f'<p class="sub">{sub}</p>')
 
