@@ -1371,6 +1371,7 @@ def _checked_demos(LeRobotDataset, args):
         lo, hi = ds.meta.episodes[e]["dataset_from_index"], ds.meta.episodes[e]["dataset_to_index"]
         demos.append(Demo(ds[lo][key].numpy(), actions[lo:hi]))
     names = action_names(ds.meta.features["action"].get("names"), actions.shape[1])
+    args.meta_root = getattr(ds, "root", None)  # for the metadata audit (_demo_metadata)
     return key, check(demos, names)
 
 
@@ -1394,10 +1395,37 @@ def _check_demo_stats(args, bad_input) -> int:
         print(json.dumps({"dataset": args.root, "verdict": "traps" if found else "ok",
                           "exit_code": code, "findings": found}, indent=2))  # fmt: skip
         return code
-    print(dataset_stats.sentence(found))
+    print(dataset_stats.sentence(found, stats_only=True))
     for f in found:
         print(f"- {f['text']}")
     return code
+
+
+def _demo_metadata(args) -> list[dict] | None:
+    """Full check-demos: the --stats-only audit of the folder lerobot opened (a local folder or
+    its Hub cache), or None when it has no meta/info.json and meta/stats.json to read."""
+    from relia.checks import dataset_stats
+
+    root = getattr(args, "meta_root", None)
+    if root is None or not all(
+        (Path(root) / "meta" / f).is_file() for f in ("info.json", "stats.json")
+    ):
+        return None
+    try:
+        return dataset_stats.audit(*dataset_stats.load(str(root)))
+    except ValueError:  # unreadable metadata: lerobot opened the dataset, so say not checked
+        return None
+
+
+def _print_metadata(found: list[dict] | None) -> None:
+    from relia.checks import dataset_stats
+
+    if found is None:
+        print("Metadata: not checked (no meta/info.json and meta/stats.json to read).")
+        return
+    print(dataset_stats.sentence(found))
+    for f in found:
+        print(f"- {f['text']}")
 
 
 def cmd_check_demos(args) -> int:
@@ -1450,13 +1478,16 @@ def cmd_check_demos(args) -> int:
         if not isinstance(e, bad) and not _is_format_error(e):
             raise
         return bad_input(why(e, args.root))
-    code = 1 if r.contradictory or r.ends_moving >= 0.5 else 0
+    meta = _demo_metadata(args)
+    code = 1 if r.contradictory or r.ends_moving >= 0.5 or meta else 0
     if not args.json:
         print(f"{r.n} demos, camera {key.split('.')[-1]}. {r.sentence}")
         print(joint_table(r))
+        _print_metadata(meta)
     if not args.compare:
         if args.json:
-            print(json.dumps({"dataset": args.root, "camera": key, **to_dict(r)}, indent=2))
+            print(json.dumps({"dataset": args.root, "camera": key, **to_dict(r),
+                              "metadata_findings": meta, "exit_code": code}, indent=2))  # fmt: skip
         return code
     other = argparse.Namespace(
         root=args.compare, repo_id=args.compare_repo_id, camera=args.compare_camera or args.camera
@@ -1470,9 +1501,11 @@ def cmd_check_demos(args) -> int:
         return bad_input(
             "--compare " + why(e, args.compare).replace("--camera", "--compare-camera")
         )
+    meta_b = _demo_metadata(other)
+    code = 1 if code or meta_b else 0
     if args.json:
-        a = {"dataset": args.root, "camera": key, **to_dict(r)}
-        b = {"dataset": args.compare, "camera": key_b, **to_dict(rb)}
+        a = {"dataset": args.root, "camera": key, **to_dict(r), "metadata_findings": meta}
+        b = {"dataset": args.compare, "camera": key_b, **to_dict(rb), "metadata_findings": meta_b}
         print(
             json.dumps(
                 {"a": a, "b": b, "changes": rows, "range_shifts": range_shifts(r, rb)}, indent=2
@@ -1482,6 +1515,7 @@ def cmd_check_demos(args) -> int:
         said = EPISODES_NOTE in r.sentence  # the note once, not after each dataset
         sentence_b = rb.sentence.replace(" " + EPISODES_NOTE, "") if said else rb.sentence
         print(f"{args.compare}: {rb.n} demos, camera {key_b.split('.')[-1]}. {sentence_b}")
+        _print_metadata(meta_b)
         print(compare(r, rb, (args.root, args.compare)))
     return code
 
