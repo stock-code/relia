@@ -5,11 +5,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+COMMANDS = (ROOT / "docs/commands.md").read_text(encoding="utf-8")
 
 
 def test_no_placeholders():
     assert "<this repo>" not in README
-    assert "uses: stock-code/relia@main" in README
+    assert "uses: stock-code/relia@main" in README and "uses: stock-code/relia@main" in COMMANDS
 
 
 def test_relative_links_resolve():
@@ -35,7 +36,7 @@ def test_browser_tools_and_grouped_commands():
         "Verify and review",
     )
     for group in groups:
-        assert f"### {group}" in README, group
+        assert f"\n## {group}\n" in COMMANDS, group
 
 
 def test_no_stale_private_repo_comments():
@@ -50,7 +51,7 @@ def test_commands_are_written_for_a_pip_install():
 
 def test_commands_that_need_no_extra_come_first():
     # The zero-GPU commands (pip install relia-robotics, Python 3.12+) before the [sim] ones.
-    order = [README.index(f"### {g}") for g in (
+    order = [COMMANDS.index(f"\n## {g}\n") for g in (
         "Audit datasets and eval commands",
         "Compare, rank and gate in CI",
         "Real robot (SO-101)",
@@ -69,7 +70,7 @@ def test_front_door_has_the_pypi_badge_and_a_real_demo_screenshot():
 
 
 def _getting_started():
-    return README[: README.index("## All commands")]
+    return README[: README.index("## Documentation")]
 
 
 def test_the_first_line_says_plainly_what_relia_is():
@@ -84,7 +85,7 @@ def test_install_works_on_a_mac_with_homebrew_python():
 
 
 def test_getting_started_jobs_cover_the_main_uses_in_plain_order():
-    jobs = README[README.index("## What you can do") : README.index("## All commands")]
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
     for cmd in ("relia compare", "relia check-eval", "relia check-demos", "relia guard"):
         assert cmd in jobs, cmd
     # The robot job comes last: three jobs need no robot.
@@ -92,7 +93,7 @@ def test_getting_started_jobs_cover_the_main_uses_in_plain_order():
 
 
 def test_flags_newer_than_the_pypi_release_say_how_to_get_them():
-    jobs = README[README.index("## What you can do") : README.index("## All commands")]
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
     assert "--save-ref" in jobs
     assert "uv tool install git+https://github.com/stock-code/relia --with opencv-python" in jobs
 
@@ -112,14 +113,29 @@ def test_getting_started_has_no_unexplained_jargon_or_long_lines():
             assert len(line) <= 100, line
 
 
-def test_the_full_command_list_is_folded():
-    rest = README[README.index("## All commands") : README.index("## How it works")]
-    assert rest.count("<details>") >= 5 and rest.count("<details>") == rest.count("</details>")
+def test_the_full_command_list_lives_in_the_docs_and_each_job_links_to_it():
+    # Like LeRobot's README: each feature shows one example and links to the reference.
+    assert "relia race-eval" not in README and "relia race-eval" in COMMANDS
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
+    for anchor in ("compare-rank-and-gate-in-ci", "audit-datasets-and-eval-commands",
+                   "real-robot-so-101", "evaluate-and-stress-test"):  # fmt: skip
+        assert f"](docs/commands.md#{anchor})" in jobs, anchor
+    for heading in ("Compare, rank and gate in CI", "Audit datasets and eval commands",
+                    "Real robot (SO-101)", "Evaluate and stress-test"):  # fmt: skip
+        assert f"\n## {heading}\n" in COMMANDS, heading
+
+
+def test_the_commands_page_links_resolve():
+    import re
+
+    for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", COMMANDS):
+        if not re.match(r"[a-z]+:", link):
+            assert (ROOT / "docs" / link).exists(), link
 
 
 def test_report_is_listed_with_the_commands_that_need_no_extra():
-    core = README[README.index("### Compare, rank and gate") : README.index("### Real robot")]
-    sim = README[README.index("### Evaluate and stress-test") : README.index("### Verify")]
+    core = COMMANDS[COMMANDS.index("## Compare, rank and gate") : COMMANDS.index("## Real robot")]
+    sim = COMMANDS[COMMANDS.index("## Evaluate and stress-test") : COMMANDS.index("## Verify")]
     assert "relia report" in core and "relia report" not in sim
 
 
@@ -141,4 +157,4 @@ def test_the_module_table_matches_the_folders():
 def test_the_readme_is_for_users_and_leaves_the_code_layout_to_contributing():
     for dev in ("tests/test_layout.py", "local-ci.sh", "`cli.py`", "| Folder |"):
         assert dev not in README, dev
-    assert "](CONTRIBUTING.md)" in README[README.index("## How it works") :]
+    assert "](CONTRIBUTING.md)" in README[README.index("## Contribute") :]
