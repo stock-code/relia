@@ -75,11 +75,14 @@ def cmd_report(args) -> int:
             return 2
         published[name] = rate
     files = [Path(r) for r in args.runs]
+    notes: list[str] = []
     try:
-        runs, _ = load_runs(files, args.combine)
-    except ValueError as e:
+        runs, _ = load_runs(files, args.combine, notes)
+    except (OSError, ValueError) as e:
         print(f"relia: {e}", file=sys.stderr)
         return 2
+    for note in notes:
+        print(f"note: {note}", file=sys.stderr)
     if not runs:
         print(f"relia: no rows in {', '.join(map(str, files))}", file=sys.stderr)
         return 2
@@ -228,7 +231,7 @@ def cmd_compare(args) -> int:
         msg = "--by-task and --sequential are separate views: pick one"
         return _json_error(msg) if args.json else _input_error(msg)
     try:
-        a, b = store.read(Path(args.a)), store.read(Path(args.b))
+        a, b = _load_pair(Path(args.a), Path(args.b))
     except (OSError, ValueError) as e:
         msg = f"can't read rows: {e}"
         return _json_error(msg) if args.json else _input_error(msg)
@@ -399,7 +402,7 @@ def cmd_race_eval(args) -> int:
 
 
 def cmd_drift(args) -> int:
-    from relia.core import drift, store
+    from relia.core import drift
     from relia.core.demo import notices
     from relia.core.stats import wilson
 
@@ -413,14 +416,20 @@ def cmd_drift(args) -> int:
         return bad("give exactly one of --baseline-rate or --baseline")
     if not 0 < args.alpha < 1:
         return bad(f"--alpha must be between 0 and 1, got {args.alpha}")
+    from relia.core.importer import load_rows, run_names
+
+    paths = [Path(args.rows)] + ([Path(args.baseline)] if args.baseline is not None else [])
+    names = run_names(paths)
     try:
-        rows = store.read(Path(args.rows))  # in the order they were written: the deployment's
+        rows, said = load_rows(paths[0], names[0])  # in the order written: the deployment's
     except (OSError, ValueError) as exc:
         return bad(f"can't read {args.rows}: {exc}")
     try:
-        base = store.read(Path(args.baseline)) if args.baseline is not None else None
+        base, more = load_rows(paths[1], names[1]) if args.baseline is not None else (None, [])
     except (OSError, ValueError) as exc:
         return bad(f"can't read --baseline {args.baseline}: {exc}")
+    for note in said + more:
+        print(f"note: {note}", file=sys.stderr)
     if base is not None:
         if not base:
             return bad(f"{args.baseline} has no episodes")
@@ -1021,6 +1030,25 @@ def _gate_json(r, main_eps, cand, alpha: float, notes: list[str]) -> int:
     return rc
 
 
+def _has_rows(path: Path) -> bool:
+    """A rows file, an evaluation output, or a folder holding either."""
+    if path.is_dir():
+        return any((path / n).exists() for n in ("episodes.jsonl", "eval_info.json"))
+    return path.exists()
+
+
+def _load_pair(a: Path, b: Path):
+    """Two runs' rows for compare: relia rows or evaluation outputs, distinct names, notes on
+    stderr (never on stdout, which may be JSON)."""
+    from relia.core.importer import load_rows, run_names
+
+    na, nb = run_names([a, b])
+    (ra, sa), (rb, sb) = load_rows(a, na), load_rows(b, nb)
+    for note in sa + sb:
+        print(f"note: {note}", file=sys.stderr)
+    return ra, rb
+
+
 def _gate_sides(args):
     """Each side's rows, or why they can't be gated. Two paths, or `--main`/`--candidate` with one
     file per stress cell: each side's files must hold one run, and no cell and seed twice."""
@@ -1039,20 +1067,19 @@ def _gate_sides(args):
         ("candidate", args.candidate_files or [args.candidate]),
     ):
         # a typo, or a folder whose rows were never written, is bad input, not a regression
-        missing = [
-            f
-            for f in files
-            if not (Path(f) / "episodes.jsonl" if Path(f).is_dir() else Path(f)).exists()
-        ]
+        missing = [f for f in files if not _has_rows(Path(f))]
         if missing:
             return (
                 f"no rows at {', '.join(missing)} ({name}): "
-                "no such file, or a folder with no episodes.jsonl"
+                "no such file, or a folder with no episodes.jsonl or eval_info.json"
             )
+        notes: list[str] = []
         try:
-            runs, _ = load_runs([Path(f) for f in files], combine=True)
-        except ValueError as e:
+            runs, _ = load_runs([Path(f) for f in files], combine=True, notes=notes)
+        except (OSError, ValueError) as e:
             return str(e)
+        for note in notes:
+            print(f"note: {note}", file=sys.stderr)
         if not runs:
             return f"no rows in the {name} files"
         if len(runs) > 1:
@@ -2024,6 +2051,12 @@ def cmd_review(args) -> int:
     return 0
 
 
+ROWS_HELP = (
+    "rows: episodes.jsonl or its folder, or an evaluation output (lerobot-eval folder or "
+    "eval_info.json, inspect-robots log, vla-evaluation-harness .sqlite or *_aggregate.json, CSV)"
+)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="relia", description=__doc__)
     from relia import __version__
@@ -2053,7 +2086,7 @@ def main(argv: list[str] | None = None) -> int:
     r.set_defaults(fn=cmd_run)
 
     rep = sub.add_parser("report", help="one self-contained HTML report from one or more runs")
-    rep.add_argument("runs", nargs="+", help="episodes.jsonl files")
+    rep.add_argument("runs", nargs="+", help=ROWS_HELP)
     rep.add_argument("--out", help="HTML file to write (with --markdown: the card's file)")
     rep.add_argument(
         "--markdown", action="store_true", help="a paste-ready Markdown card instead of HTML"
@@ -2072,8 +2105,8 @@ def main(argv: list[str] | None = None) -> int:
     dm.set_defaults(fn=cmd_demo)
 
     c = sub.add_parser("compare", help="is B better than A? (paired on shared seeds)")
-    c.add_argument("a")
-    c.add_argument("b")
+    c.add_argument("a", help=ROWS_HELP)
+    c.add_argument("b", help="the other run, read the same way")
     c.add_argument("--axis", default="baseline", type=_compare_axis)
     c.add_argument("--severity", type=float, default=0.0)
     c.add_argument(
@@ -2091,8 +2124,8 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(fn=cmd_compare)
 
     g = sub.add_parser("gate", help="CI check: exit 1 if the candidate clearly regresses")
-    g.add_argument("main", nargs="?", help="episodes.jsonl of the current policy")
-    g.add_argument("candidate", nargs="?", help="episodes.jsonl of the candidate policy")
+    g.add_argument("main", nargs="?", help="the current policy's rows or evaluation output")
+    g.add_argument("candidate", nargs="?", help="the candidate's rows or evaluation output")
     g.add_argument(
         "--main",
         dest="main_files",
@@ -2347,7 +2380,7 @@ def main(argv: list[str] | None = None) -> int:
     dr = sub.add_parser(
         "drift", help="after deployment: alarm when the success rate drops below its baseline"
     )
-    dr.add_argument("rows", help="deployed episodes (episodes.jsonl or its folder), in order")
+    dr.add_argument("rows", help="deployed episodes, in order: rows or an evaluation output")
     dr.add_argument("--baseline-rate", type=float, help="success rate to hold, e.g. 0.85")
     dr.add_argument("--baseline", help="earlier run whose 95%% lower bound is the baseline")
     dr.add_argument("--alpha", type=float, default=0.05)

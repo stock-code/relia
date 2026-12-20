@@ -38,6 +38,7 @@ relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are re
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
 relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR
+relia compare old_eval/ new_eval/   # compare, gate, report and drift also read evaluation outputs directly: a lerobot-eval folder or eval_info.json, an inspect-robots log, a vla-evaluation-harness .sqlite or *_aggregate.json, a CSV
 relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
 ```
 
