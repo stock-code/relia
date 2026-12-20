@@ -1519,7 +1519,6 @@ def cmd_check_view(args) -> int:
 
 
 def _check_view(args) -> int:
-    import numpy as np
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     ds = _open_dataset(LeRobotDataset, args)
@@ -1528,9 +1527,9 @@ def _check_view(args) -> int:
     if args.capture is not None:
         live = _grab_frame_or_exit(str(args.capture), (ref.shape[1], ref.shape[0]))
     else:
-        from PIL import Image
+        from relia.checks.camera import read_frame
 
-        live = np.asarray(Image.open(args.image).convert("RGB"))
+        live = read_frame(args.image)
     _, warnings = _measure_view(key.split(".")[-1], live, ref, frames)
     return 1 if warnings else 0
 
@@ -2256,7 +2255,7 @@ def main(argv: list[str] | None = None) -> int:
         help="--calibration: the calibration recorded with the demos, compared joint by joint",
     )
     gd.add_argument("--tolerance", type=float, default=5.0, help="--calibration: degrees")
-    gd.add_argument("--ref-image", help="reference frame (.png/.jpg via Pillow, or .npy)")
+    gd.add_argument("--ref-image", help="reference frame (.png/.jpg via OpenCV or Pillow, or .npy)")
     gd.add_argument("--live-image", help="a live frame saved now, same size as the reference")
     gd.add_argument("--capture", help="or grab the live frame from this OpenCV camera index")
     gd.add_argument("--policy", action="append", help="checkpoint, as check-robot (repeatable)")

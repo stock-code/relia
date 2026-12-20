@@ -1,11 +1,30 @@
 """Camera frames for the pre-run checks: read a saved frame, grab a settled one from an
 OpenCV camera, and measure a live view against the training view. numpy, OpenCV and Pillow
-are imported only inside the functions that need them, so importing this module costs nothing."""
+are imported only inside the functions that need them, so importing this module costs nothing.
+Image files go through Pillow when it is installed, else OpenCV: either one is enough."""
 
 from __future__ import annotations
 
 import re
 import sys
+
+CAMERA_EXTRA = 'pip install "relia-robotics[camera]"'
+
+
+def _pillow():
+    try:
+        from PIL import Image
+    except ModuleNotFoundError:
+        return None
+    return Image
+
+
+def _opencv():
+    try:
+        import cv2
+    except ModuleNotFoundError:
+        return None
+    return cv2
 
 
 def parse_cameras(specs: list[str] | None) -> dict[str, tuple[str, tuple[int, int]]]:
@@ -23,24 +42,43 @@ def parse_cameras(specs: list[str] | None) -> dict[str, tuple[str, tuple[int, in
 
 
 def read_frame(path: str):
-    """An image file as an RGB uint8 array: .npy with numpy alone, anything else via Pillow."""
+    """An image file as an RGB uint8 array: .npy with numpy alone, anything else via Pillow
+    or OpenCV."""
     import numpy as np
 
     if path.lower().endswith(".npy"):
         img = np.load(path, allow_pickle=False)
         if img.ndim == 3 and img.shape[2] == 4:  # RGBA: a camera frame has no alpha
             img = img[..., :3]
-    else:
-        try:
-            from PIL import Image
-        except ModuleNotFoundError:
-            raise ValueError(
-                f"reading {path} needs Pillow (pip install pillow), or save the frame as .npy"
-            ) from None
+    elif (Image := _pillow()) is not None:
         img = np.asarray(Image.open(path).convert("RGB"))
+    elif (cv2 := _opencv()) is not None:
+        bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if bgr is None:
+            raise OSError(f"OpenCV could not read {path} as an image")
+        img = np.ascontiguousarray(bgr[..., ::-1])
+    else:
+        raise ValueError(
+            f"reading {path} needs OpenCV or Pillow ({CAMERA_EXTRA}), or save the frame as .npy"
+        )
     if img.ndim not in (2, 3) or img.size == 0:
         raise ValueError(f"{path} is not an image (shape {img.shape})")
     return img
+
+
+def write_image(path, img) -> bool:
+    """Save an RGB frame as an image file (.png) via Pillow or OpenCV; False if neither is
+    installed. A frame OpenCV can't encode raises OSError."""
+    import numpy as np
+
+    if (Image := _pillow()) is not None:
+        Image.fromarray(img).save(path)
+        return True
+    if (cv2 := _opencv()) is None:
+        return False
+    if not cv2.imwrite(str(path), np.ascontiguousarray(img[..., ::-1]) if img.ndim == 3 else img):
+        raise OSError(f"OpenCV could not write {path}")
+    return True
 
 
 def resize(img, w: int, h: int):
@@ -50,6 +88,17 @@ def resize(img, w: int, h: int):
     rows = (np.arange(h) * img.shape[0] / h).astype(int)
     cols = (np.arange(w) * img.shape[1] / w).astype(int)
     return img[rows][:, cols]
+
+
+def smooth_resize(img, w: int, h: int):
+    """Bilinear resize via Pillow or OpenCV, else the nearest-neighbour numpy one."""
+    import numpy as np
+
+    if (Image := _pillow()) is not None:
+        return np.asarray(Image.fromarray(img).resize((w, h), Image.BILINEAR))
+    if (cv2 := _opencv()) is not None:
+        return cv2.resize(img, (w, h), interpolation=cv2.INTER_LINEAR)
+    return resize(img, w, h)
 
 
 def grab_frame(source: str, size: tuple[int, int] | None = None, settle_s: float = 1.5):
@@ -112,15 +161,11 @@ def settled_frame(read, settle_s: float = 1.5, clock=None):
 
 def measure_view(cam: str, live, ref, frames):
     """Compare a live frame with the training view; print what moved and the warnings."""
-    import numpy as np
-
     from relia.checks.preflight import Warning_
     from relia.checks.view_check import MATCH_WEAK, blank, check_view, compare_view
 
     stretched = []
     if live.shape[:2] != ref.shape[:2]:
-        from PIL import Image
-
         (lh, lw), (h, w) = live.shape[:2], ref.shape[:2]
         if abs((lw / lh) / (w / h) - 1) > 0.05:
             stretched = [Warning_("aspect", (
@@ -131,7 +176,7 @@ def measure_view(cam: str, live, ref, frames):
                 "not support that size."
             ))]  # fmt: skip
             print(stretched[0].line())
-        live = np.asarray(Image.fromarray(live).resize((w, h), Image.BILINEAR))
+        live = smooth_resize(live, w, h)
     v = compare_view(live, ref, frames)
     n = len(frames)
     if blank(v) or (v.match is not None and v.match_floor is not None and v.match < v.match_floor):

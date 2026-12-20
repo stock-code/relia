@@ -4,7 +4,7 @@ each run only when asked for. Bad input raises ValueError; the CLI turns it into
 from __future__ import annotations
 
 from relia.checks.calibration import check_file
-from relia.checks.camera import grab_frame, read_frame, resize
+from relia.checks.camera import CAMERA_EXTRA, grab_frame, read_frame, resize, write_image
 from relia.checks.robot_check import report_policies
 
 
@@ -32,7 +32,7 @@ def run_checks(args) -> list[dict]:
                 try:
                     live = grab_frame(str(args.capture), (ref.shape[1], ref.shape[0]))
                 except ModuleNotFoundError:
-                    raise ValueError("--capture needs OpenCV: pip install opencv-python") from None
+                    raise ValueError(f"--capture needs OpenCV: {CAMERA_EXTRA}") from None
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
         notes = []
@@ -125,7 +125,7 @@ def save_snapshot(args) -> dict:
                 try:
                     frame = grab_frame(str(args.capture))
                 except ModuleNotFoundError:
-                    raise ValueError("--capture needs OpenCV: pip install opencv-python") from None
+                    raise ValueError(f"--capture needs OpenCV: {CAMERA_EXTRA}") from None
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
         from relia.checks.view_check import BLANK_MEAN, BLANK_STD, _gray
@@ -150,13 +150,8 @@ def save_snapshot(args) -> dict:
     if frame is not None:
         np.save(out / "ref.npy", frame)
         files.append("ref.npy")
-        try:
-            from PIL import Image
-
-            Image.fromarray(frame).save(out / "ref.png")  # to look at; ref.npy is what's read
+        if write_image(out / "ref.png", frame):  # to look at; ref.npy is what's read
             files.append("ref.png")
-        except ModuleNotFoundError:
-            pass
         meta["camera_source"] = str(source)
         meta["frame_shape"] = list(frame.shape)
     (out / SNAPSHOT).write_text(json.dumps(meta, indent=2) + "\n")
