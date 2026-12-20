@@ -175,3 +175,52 @@ def check_file(current: str, recorded: str | None, tolerance: float):
     except (OSError, ValueError, AttributeError) as exc:  # JSONDecodeError is a ValueError
         which = f"{current} or {recorded}" if recorded else current
         raise ValueError(f"can't read the calibration {which}: {exc}") from None
+
+
+def calibration_root() -> Path:
+    """Where lerobot keeps calibrations, resolved as lerobot does (utils/constants.py):
+    $HF_LEROBOT_CALIBRATION, else $HF_LEROBOT_HOME/calibration, else $HF_HOME/lerobot/calibration,
+    else $XDG_CACHE_HOME (or ~/.cache)/huggingface/lerobot/calibration."""
+    import os
+
+    if os.getenv("HF_LEROBOT_CALIBRATION"):
+        return Path(os.environ["HF_LEROBOT_CALIBRATION"]).expanduser()
+    if os.getenv("HF_LEROBOT_HOME"):
+        return Path(os.environ["HF_LEROBOT_HOME"]).expanduser() / "calibration"
+    hf_home = os.getenv("HF_HOME") or os.path.join(
+        os.getenv("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"),
+        "huggingface",
+    )
+    return Path(os.path.expandvars(hf_home)).expanduser() / "lerobot" / "calibration"
+
+
+def resolve_calibration(value: str) -> Path:
+    """A --calibration value as a file: a path as given; `auto` for the only robot calibration
+    lerobot has saved; or a robot id (`follower`) or `<robot type>/<id>` (`so_follower/follower`)
+    under the calibration root's robots/ folder. ValueError, naming what exists, otherwise."""
+    given = Path(value).expanduser()
+    if given.is_file():
+        return given
+    robots = calibration_root() / "robots"
+    found = sorted(robots.glob("*/*.json"))
+
+    def name(p: Path) -> str:
+        return f"{p.parent.name}/{p.stem}"
+
+    have = ", ".join(name(p) for p in found) or "none"
+    if value == "auto":
+        if len(found) == 1:
+            return found[0]
+        if not found:
+            raise ValueError(
+                f"auto: no lerobot calibration under {robots} (run lerobot-calibrate, or pass "
+                "the calibration file)"
+            )
+        raise ValueError(f"auto: several lerobot calibrations ({have}); name one")
+    key = value.removesuffix(".json")
+    match = [p for p in found if key in (name(p), p.stem)]
+    if len(match) == 1:
+        return match[0]
+    if match:
+        raise ValueError(f"{value!r} names several calibrations: {', '.join(map(name, match))}")
+    raise ValueError(f"no file or lerobot calibration {value!r} (under {robots}: {have})")

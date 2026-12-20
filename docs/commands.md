@@ -63,6 +63,7 @@ needs `[sim]`. The camera checks need OpenCV: the `[camera]` extra from relia 0.
 ```bash
 relia check-robot --policy <checkpoint> --camera front=0 --camera wrist=1   # inputs it trained on?
 relia check-calibration <calibration.json>   # SO-101 zeros where the simulator's are?
+relia check-calibration auto   # or a robot id (follower, so_follower/follower): looked up where lerobot-calibrate saved it; also for guard --calibration
 relia check-calibration <calibration.json> --against <recorded.json>  # any arm: moved since the demos were recorded?
 relia check-view <training dataset> --camera front --capture 0   # camera or light moved since training?
 relia guard --calibration <calibration.json> --calibration-ref <recorded.json> --ref-image ref.png --capture 0 \

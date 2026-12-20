@@ -465,8 +465,22 @@ def cmd_check_robot(args) -> int:
         return 2
 
 
+def _resolve_calibration_arg(args) -> None:
+    """--calibration may be a file, `auto` or a lerobot robot id: replace it with the file, and
+    say which on stderr when it was looked up. ValueError when nothing matches."""
+    from relia.checks.calibration import resolve_calibration
+
+    if not args.calibration:
+        return
+    path = resolve_calibration(args.calibration)
+    if str(path) != args.calibration:
+        print(f"relia: calibration {args.calibration} -> {path}", file=sys.stderr)
+    args.calibration = str(path)
+
+
 def cmd_check_calibration(args) -> int:
     try:
+        _resolve_calibration_arg(args)
         lines, ok = _calibration_check(args.calibration, args.against, args.tolerance)
     except ValueError as exc:
         print(f"relia: check-calibration: {exc}", file=sys.stderr)
@@ -491,6 +505,10 @@ def cmd_guard(args) -> int:
         print(f"relia: guard: {msg}", file=sys.stderr)
         return 2
 
+    try:
+        _resolve_calibration_arg(args)
+    except ValueError as exc:
+        return bad(f"--calibration: {exc}")
     if args.save_ref:
         from relia.checks.guard import save_snapshot
 
@@ -2335,8 +2353,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     cc.add_argument(
         "calibration",
-        help="lerobot calibration JSON, e.g. "
-        "~/.cache/huggingface/lerobot/calibration/robots/so_follower/<id>.json",
+        help="lerobot calibration JSON (e.g. ~/.cache/huggingface/lerobot/calibration/robots/"
+        "so_follower/<id>.json), `auto` (the only one lerobot saved), or a robot id "
+        "(follower, so_follower/follower) looked up in that folder",
     )
     cc.add_argument(
         "--against",
@@ -2353,7 +2372,10 @@ def main(argv: list[str] | None = None) -> int:
         description="relia guard [checks] -- <command ...>: runs each check asked for; any "
         "failure stops the command from starting (exit 1). Without a command it is a gate.",
     )
-    gd.add_argument("--calibration", help="lerobot calibration JSON (as check-calibration)")
+    gd.add_argument(
+        "--calibration",
+        help="lerobot calibration JSON, `auto` or a robot id (as check-calibration)",
+    )
     gd.add_argument(
         "--calibration-ref",
         help="--calibration: the calibration recorded with the demos, compared joint by joint",
