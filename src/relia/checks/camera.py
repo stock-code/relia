@@ -105,6 +105,11 @@ def grab_frame(source: str, size: tuple[int, int] | None = None, settle_s: float
     """One settled RGB frame from an OpenCV camera (an index like "0", or a device path), at
     `size` (width, height) when given: OpenCV's default is often 640x480 whatever the camera
     was recorded at, and a stretched frame reads as shift and zoom."""
+    return grab_stream(source, size, settle_s)[0]
+
+
+def grab_stream(source: str, size: tuple[int, int] | None = None, settle_s: float = 1.5):
+    """grab_frame, plus what the warm-up saw of the stream (settled_stream's stats)."""
     import cv2
 
     cap = cv2.VideoCapture(int(source) if str(source).isdigit() else str(source))
@@ -120,12 +125,12 @@ def grab_frame(source: str, size: tuple[int, int] | None = None, settle_s: float
         if size is not None:
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
-        bgr = settled_frame(cap.read, settle_s)
+        bgr, stats = settled_stream(cap.read, settle_s)
     finally:
         cap.release()
     if bgr is None:
         raise OSError(f"could not read a frame from camera {source}")
-    return bgr[..., ::-1]
+    return bgr[..., ::-1], stats
 
 
 def grab_frame_or_exit(source: str, size: tuple[int, int] | None = None):
@@ -135,28 +140,59 @@ def grab_frame_or_exit(source: str, size: tuple[int, int] | None = None):
         raise SystemExit(f"relia: {exc}") from None
 
 
+FROZEN_RUN = 5  # this many byte-identical frames in a row: the camera is resending one picture
+
+
 def settled_frame(read, settle_s: float = 1.5, clock=None):
+    """The last good frame once auto-exposure settles (settled_stream), or None."""
+    return settled_stream(read, settle_s, clock)[0]
+
+
+def settled_stream(read, settle_s: float = 1.5, clock=None):
     """Read frames until auto-exposure settles: at least 10 frames and 0.5 s, then until the
     mean brightness of three frames in a row agrees within 2%, or `settle_s` runs out. UVC
     webcams can take over a second to settle, and an early frame reads as a darker scene.
-    Returns the last good frame, or None if none was read."""
+    Returns (the last good frame or None, stats of the same reads, at no extra wait):
+    frames_read (good frames), elapsed_s (the whole warm-up), fps (good frames per second from
+    the first to the last, None below two), identical_run (most byte-identical frames in a
+    row; 1 when no two neighbours match) and all_identical (two or more frames, all one)."""
     import time
+
+    import numpy as np
 
     clock = clock or time.monotonic
     start, frame, means, n = clock(), None, [], 0
+    good, first_t, last_t, run, longest = 0, None, None, 0, 0
+
+    def stats():
+        span = (last_t - first_t) if good >= 2 else 0.0
+        return {
+            "frames_read": good,
+            "elapsed_s": round(clock() - start, 3),
+            "fps": round((good - 1) / span, 2) if span > 0 else None,
+            "identical_run": longest,
+            "all_identical": good >= 2 and longest == good,
+        }
+
     while True:
         ok, img = read()
         n += 1
         if ok and img is not None:
+            now = clock()
+            first_t = now if first_t is None else first_t
+            last_t = now
+            run = run + 1 if frame is not None and np.array_equal(img, frame) else 1
+            longest = max(longest, run)
+            good += 1
             frame = img
             means.append(float(img.mean()))
         elapsed = clock() - start
         if elapsed >= settle_s or (n >= 30 and frame is None):
-            return frame
+            return frame, stats()
         last = means[-3:]
         if n >= 10 and elapsed >= 0.5 and len(last) == 3:
             if max(last) - min(last) <= 0.02 * max(max(last), 1.0):
-                return frame
+                return frame, stats()
 
 
 def measure_view(cam: str, live, ref, frames):

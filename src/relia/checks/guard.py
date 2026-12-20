@@ -6,7 +6,14 @@ from __future__ import annotations
 import re
 
 from relia.checks.calibration import check_file
-from relia.checks.camera import CAMERA_EXTRA, grab_frame, read_frame, resize, write_image
+from relia.checks.camera import (
+    CAMERA_EXTRA,
+    FROZEN_RUN,
+    grab_stream,
+    read_frame,
+    resize,
+    write_image,
+)
 from relia.checks.robot_check import report_policies
 
 
@@ -16,6 +23,7 @@ def run_checks(args) -> list[dict]:
     from contextlib import redirect_stdout
 
     out = []
+    min_fps = getattr(args, "min_fps", None)
     if args.calibration_ref and not args.calibration:
         raise ValueError("--calibration-ref needs --calibration (the current calibration file)")
     if args.calibration:
@@ -24,27 +32,28 @@ def run_checks(args) -> list[dict]:
     if args.ref_image:
         if not args.live_image and args.capture is None:
             raise ValueError("--ref-image needs a live frame: --live-image FILE or --capture INDEX")
+        stream = None
         try:
             ref = read_frame(args.ref_image)
             if args.live_image:
                 live = read_frame(args.live_image)
             else:
-                try:
-                    live = grab_frame(str(args.capture), (ref.shape[1], ref.shape[0]))
-                except ModuleNotFoundError:
-                    raise ValueError(f"--capture needs OpenCV: {CAMERA_EXTRA}") from None
+                live, stream = _grab(str(args.capture), (ref.shape[1], ref.shape[0]))
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
         ok, lines = _compare(ref, live)
         out.append({"check": "view", "ok": ok, "lines": lines})
+        if args.capture is not None:
+            out.extend(_stream_check(None, str(args.capture), stream, min_fps))
     for name, ref_path, source in getattr(args, "view_refs", None) or []:
         try:
             ref = read_frame(ref_path)
-            live = _grab(source, (ref.shape[1], ref.shape[0]))
+            live, stream = _grab(source, (ref.shape[1], ref.shape[0]))
         except OSError as exc:
             raise ValueError(f"camera {name}: can't read a frame: {exc}") from None
         ok, lines = _compare(ref, live)
         out.append({"check": f"view ({name})", "ok": ok, "lines": lines})
+        out.extend(_stream_check(name, source, stream, min_fps))
     if args.policy:
         buf = io.StringIO()
         try:
@@ -99,15 +108,60 @@ def _compare(ref, live) -> tuple[bool, list[str]]:
 
 
 def _grab(source: str, size: tuple[int, int] | None = None):
-    """A live frame from a named camera's SOURCE: a saved frame file, else an OpenCV camera."""
+    """(frame, stream stats) from a camera's SOURCE: a saved frame file (stats None), else an
+    OpenCV camera, device or video. A file is not a live stream, so it gets no stats."""
     from pathlib import Path
 
     if Path(source).is_file() and Path(source).suffix.lower() in (".npy", ".png", ".jpg", ".jpeg"):
-        return read_frame(source)
+        return read_frame(source), None
     try:
-        return grab_frame(str(source), size)
+        frame, stats = grab_stream(str(source), size)
     except ModuleNotFoundError:
         raise ValueError(f"--capture needs OpenCV: {CAMERA_EXTRA}") from None
+    return frame, (None if Path(source).is_file() else stats)
+
+
+def _frozen(stats) -> str | None:
+    """Why a live stream is frozen, or None."""
+    if stats is None or stats["identical_run"] < FROZEN_RUN:
+        return None
+    return (
+        f"frozen: {stats['identical_run']} identical frames in a row, so the camera keeps "
+        "sending one picture while it looks connected. Unplug and replug it, or close other "
+        "apps using it"
+    )
+
+
+def _stream_check(name: str | None, source: str, stats, min_fps: float | None) -> list[dict]:
+    """The stream check of one camera, from its warm-up reads: frozen always fails; below
+    --min-fps fails when asked. A saved frame is no stream: noted only when --min-fps asks."""
+    check = "stream" if name is None else f"stream ({name})"
+    if stats is None:
+        if min_fps is None:
+            return []
+        line = f"not measured: {source} is a saved frame or video, not a live camera"
+        return [{"check": check, "ok": True, "fps": None, "lines": [line]}]
+    fps = stats["fps"]
+    rate = "frame rate not measured" if fps is None else f"{fps:.1f} fps"
+    lines = [f"camera {source}: {stats['frames_read']} frames in {stats['elapsed_s']:.2f} s "
+             f"of warm-up, {rate}"]  # fmt: skip
+    if frozen := _frozen(stats):
+        lines.append(frozen)
+    slow = min_fps is not None and (fps is None or fps < min_fps)
+    if slow:
+        lines.append(
+            f"slow: {rate} measured, below --min-fps {min_fps:g}: a policy run at "
+            f"{min_fps:g} fps would act on stale frames. Check the USB port or hub, the "
+            "resolution and the camera's frame-rate setting"
+        )
+    ok = not (frozen or slow)
+    return [{"check": check, "ok": ok, "fps": fps, "lines": lines,
+             "frames": stats["frames_read"], "identical_run": stats["identical_run"]}]  # fmt: skip
+
+
+def _refuse_frozen(stats, source: str) -> None:
+    if frozen := _frozen(stats):
+        raise ValueError(f"{source}: {frozen}. Nothing was saved")
 
 
 def parse_captures(values: list[str] | None) -> list[tuple[str | None, str]]:
@@ -185,19 +239,18 @@ def save_snapshot(args) -> dict:
             if args.live_image:
                 frame = read_frame(args.live_image)
             else:
-                try:
-                    frame = grab_frame(str(args.capture))
-                except ModuleNotFoundError:
-                    raise ValueError(f"--capture needs OpenCV: {CAMERA_EXTRA}") from None
+                frame, stream = _grab(str(args.capture))
+                _refuse_frozen(stream, source)
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
         _refuse_blank(frame, source)
     frames = {}  # named cameras: every frame is read and checked before anything is written
     for name, src in named:
         try:
-            frames[name] = _grab(src)
+            frames[name], stream = _grab(src)
         except OSError as exc:
             raise ValueError(f"camera {name}: can't read a frame: {exc}") from None
+        _refuse_frozen(stream, f"camera {name} ({src})")
         _refuse_blank(frames[name], f"camera {name} ({src})")
     out.mkdir(parents=True, exist_ok=True)
     for name in _SNAPSHOT_FILES:  # --force: nothing of the old snapshot may outlive it
