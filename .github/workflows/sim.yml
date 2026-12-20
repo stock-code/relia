@@ -1,18 +1,24 @@
 name: sim
 # The simulator tests (SO-101 sim, scripted teacher, dataset recording, lerobot driver) need the
-# heavy `sim` extra and take 10-15 minutes, so on GitHub they run weekly on main and by hand,
-# not per PR: per-PR sim runs were most of the repo's Actions minutes. PRs that touch the
-# package run the same job locally, for free: `scripts/local-ci.sh --sim` (see CLAUDE.md).
+# heavy `sim` extra and take 10-15 minutes. The repo is public, so hosted minutes are free and
+# they run on every PR that changes code (ADR-007), on main after a merge, weekly and by hand.
+# `scripts/local-ci.sh --sim` runs the same job locally, before pushing.
 on:
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   schedule:
-    - cron: "0 9 * * 0"  # Sunday 09:00 UTC
+    - cron: "0 9 * * 0"  # Sunday 09:00 UTC: catches new upstream releases with no code change
   workflow_dispatch:
 # The token can read the repo and nothing else; no job writes to GitHub.
 permissions:
   contents: read
+# A newer push to a PR cancels its stale run; runs on other PRs, main and the weekly run finish.
 concurrency:
-  group: sim
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   sim-tests:
     runs-on: ubuntu-latest
