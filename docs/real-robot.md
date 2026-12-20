@@ -178,9 +178,10 @@ lift to about 5 cm and hold it there. It exits 1 when either is found.
 
 The faults above were found on scripted demos. To see how often check-demos raises a false alarm
 on human teleoperation, we ran it on 12 public SO-101 teleop datasets from the Hugging Face Hub
-(Apache-2.0, 963 demos; 4 were LeRobot v2.1 sets read through local v3.0 copies made with
-lerobot's converter). A 13th set could not be read (its video failed to decode in torchcodec);
-check-demos exited 2 with the error, as it does for any input it can't read.
+(Apache-2.0, 963 demos; 3 were LeRobot v2.1 sets read through local v3.0 copies made with
+lerobot's converter). A 13th set, also converted from v2.1, could not be read (its video failed
+to decode in torchcodec); check-demos exited 2 with the error, as it does for any input it can't
+read.
 
 - **Exit 1 (contradictions, or at least half the demos cut off):** 0/12 sets (95% 0–24%). No
   joint was flagged in any set; the highest shares were 7/75 and 7/80 demos, under the one-in-ten
