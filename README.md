@@ -221,8 +221,8 @@ How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting a vulnerability
 above the simulator extra works on a plain install; `tests/test_layout.py` enforces that and the
 import rules between folders. `scripts/gate.sh` runs lint, format and tests, and CI runs the same
 script. `scripts/local-ci.sh [--sim]` runs CI's checks in a clean Linux container (Docker) from a
-clone of HEAD; GitHub runs the sim job weekly and by hand
-([ADR-006](docs/adr/006-ci-within-the-free-allowance.md)).
+clone of HEAD; GitHub runs the sim job on every pull request that changes code
+([ADR-007](docs/adr/007-simulator-tests-on-every-pr.md)).
 
 ## Status
 

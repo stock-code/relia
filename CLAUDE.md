@@ -19,7 +19,7 @@ in a folder and in that map.
 - Done means `scripts/gate.sh` passes (lint, format check, tests; CI runs the same script)
 - CI on this machine, at no cost: `scripts/local-ci.sh [--sim]` (Docker; a clone of HEAD in Linux)
 - Touching the simulators, the robot driver or demos: `scripts/gate.sh --sim`, and on the PR
-  `scripts/local-ci.sh --sim` (GitHub runs the sim job only weekly and by hand, to stay free),
+  `scripts/local-ci.sh --sim` before pushing (GitHub also runs the sim job on each PR, ADR-007),
   and `relia verify <stored so101-sim rows> --batches 10` on a trained checkpoint (weights are
   local, so CI can't): it must say "Reproduced".
 
@@ -31,11 +31,10 @@ in a folder and in that map.
    `.githooks/commit-msg` (enable once per clone: `git config core.hooksPath .githooks`).
    One or two commits per branch.
 4. **Open a PR** with `gh pr create`, body from `.github/pull_request_template.md`.
-5. **Merge when CI is green** (`scripts/ci-green.sh <pr>` exits 0) and, for a change to `src/`,
-   the sim tests, `scripts/gate.sh` or deps, `scripts/local-ci.sh --sim` passed on the PR merged
-   onto the latest `main`; then `gh pr merge --squash --delete-branch`. When GitHub Actions can't
-   run (Actions minutes are billed while the repo isn't public), `scripts/local-ci.sh --title
-   "<PR title>"` on that merge stands in for CI green. The PR says which checks it met.
+5. **Merge when CI is green** (`scripts/ci-green.sh <pr>` exits 0; for a PR that changes code this
+   includes GitHub's `sim-tests`), then `gh pr merge --squash --delete-branch`. If GitHub Actions
+   can't run, `scripts/local-ci.sh [--sim] --title "<PR title>"` on the PR merged onto the latest
+   `main` stands in for CI green. The PR says which checks it met.
 6. **Never in a commit:** rollout outputs, clips, model weights, personal paths.
 
 ## Honesty rules (the product)

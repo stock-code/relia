@@ -1,4 +1,4 @@
-"""GitHub-hosted runs cost money on this private repo: the sim job must never run per PR or push."""
+"""Workflow triggers. The repo is public: hosted minutes are free, sim runs per PR (ADR-007)."""
 
 from pathlib import Path
 
@@ -10,10 +10,18 @@ def triggers(workflow: str) -> str:
     return text.split("\non:", 1)[1].split("\nconcurrency:", 1)[0]
 
 
-def test_the_sim_job_runs_weekly_or_by_hand_only():
+def test_the_sim_job_runs_on_each_pr_main_weekly_and_by_hand():
     on = triggers("sim.yml")
-    assert "schedule:" in on and "workflow_dispatch:" in on
-    assert "pull_request" not in on and "push" not in on
+    assert "pull_request:" in on and "schedule:" in on and "workflow_dispatch:" in on
+    assert "branches: [main]" in on.split("push:", 1)[1]  # not also on every branch push
+    assert "src/**" not in on  # no path allow-list: the sim tests import the whole package
+
+
+def test_a_sim_run_on_one_pr_never_cancels_another_prs_run():
+    text = (ROOT / ".github/workflows/sim.yml").read_text()
+    group = text.split("\nconcurrency:", 1)[1].split("\njobs:", 1)[0]
+    assert "github.event.pull_request.number" in group
+    assert "github.event_name == 'pull_request'" in group  # main and weekly runs finish
 
 
 def test_ci_runs_once_per_pr_update_not_also_on_the_branch_push():

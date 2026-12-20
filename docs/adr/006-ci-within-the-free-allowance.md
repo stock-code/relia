@@ -1,6 +1,6 @@
 # ADR-006: CI within GitHub's free allowance
 
-*Date: 2026-11-28 · Status: accepted*
+*Date: 2026-11-28 · Status: accepted; decision 2 superseded by [ADR-007](007-simulator-tests-on-every-pr.md)*
 
 ## Context
 The repository is private, so GitHub-hosted runs use a monthly allowance of minutes and then cost
