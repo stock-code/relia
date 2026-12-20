@@ -23,7 +23,7 @@ def _commands() -> list[str]:
 def test_every_command_is_in_the_skill():
     cmds = _commands()
     assert len(cmds) > 20
-    missing = [c for c in cmds if not re.search(rf"`relia {re.escape(c)}\b", SKILL)]
+    missing = [c for c in cmds if not re.search(rf"`relia {re.escape(c)}(?![\w-])", SKILL)]
     assert not missing, f"skills/relia/SKILL.md never shows: {missing}"
 
 

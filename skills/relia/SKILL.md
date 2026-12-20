@@ -26,6 +26,7 @@ simulators) and run `relia <command>`, or `uv run relia <command>` from a checko
 | Is B better than A (rows exist) | `relia compare <a rows> <b rows> --json` | 0 verdict printed, 2 no shared cell or bad input |
 | Several checkpoints, same seeds | `relia pick`, `relia rank --json` | 0, 2 bad input |
 | Two policies, run until clear | `relia race` (sim), `relia race-eval` (two lerobot-eval commands), `relia race-real` (an arm, with a person) | 0, 2 bad input |
+| First run of a policy in sim | `relia check --policy <ckpt> --env <env> --task <task>` (loads it, runs 2 episodes, checks known traps, estimates the time) | 0, 2 bad input |
 | Run one policy through stress cells | `relia run --policy <ckpt> --env <env> --task <task> --name <run> --out <dir>` | 0, 2 bad input |
 | Scripted demos on the simulated SO-101 | `relia sim-demos --out <dir>` | 0, 2 bad input |
 | CI: block a regression | `relia gate <main rows> <candidate rows> --json` | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
