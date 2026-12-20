@@ -518,3 +518,114 @@ def _vla_eval_rows(eps, run, policy, bench, meta, partial) -> list[store.Episode
             )
         )
     return rows
+
+
+def _source(path: Path) -> str | None:
+    """Which reader a path needs: None for relia's own rows (episodes.jsonl, or a folder of it)."""
+    if path.is_dir():
+        if (path / "episodes.jsonl").exists() or not (path / "eval_info.json").exists():
+            return None
+        return "lerobot-eval"
+    if not path.is_file():
+        return None  # missing: store.read says so
+    if path.suffix.lower() == ".csv":
+        return "csv"
+    if is_vla_eval(path):
+        return "vla-eval"
+    if is_inspect_robots_log(path):
+        return "inspect-robots"
+    if path.suffix.lower() == ".json":
+        if path.name == "eval_info.json":
+            return "lerobot-eval"
+        try:
+            d = json.loads(path.read_text())
+        except (OSError, ValueError):
+            d = None
+        if isinstance(d, dict) and ("per_task" in d or "per_episode" in d):
+            return "lerobot-eval"
+        raise ValueError(
+            f"{path}: not a file relia reads (rows, lerobot-eval eval_info.json, an "
+            "inspect-robots log, a vla-evaluation-harness aggregate or recording, or a CSV)"
+        )
+    return None
+
+
+def _stem(path: Path) -> list[str]:
+    """A path's name parts, nearest first, for naming a run: a folder or file stem, with
+    eval_info.json and episodes.jsonl named by their folder."""
+    parts = list(path.parts)
+    if parts and path.name in ("eval_info.json", "episodes.jsonl"):
+        parts.pop()
+    if parts and not path.is_dir() and parts[-1] == path.name:
+        parts[-1] = path.stem
+    return [p for p in reversed(parts) if p not in ("", "/", ".")] or [str(path)]
+
+
+def run_names(paths: list[Path]) -> list[str]:
+    """A short, distinct run name per path: its folder or file name, with parent folders added
+    only where two names would otherwise clash (old/eval, new/eval); the same path twice gets #2."""
+    stems = [_stem(Path(p)) for p in paths]
+    depth = [1] * len(stems)
+    for _ in range(max(len(s) for s in stems) if stems else 0):
+        names = ["/".join(reversed(s[:d])) for s, d in zip(stems, depth, strict=True)]
+        clash = {n for n in names if names.count(n) > 1}
+        if not clash:
+            break
+        depth = [
+            d + (n in clash and d < len(s)) for s, d, n in zip(stems, depth, names, strict=True)
+        ]
+    names = ["/".join(reversed(s[:d])) for s, d in zip(stems, depth, strict=True)]
+    out, seen = [], {}
+    for n in names:
+        seen[n] = seen.get(n, 0) + 1
+        out.append(n if seen[n] == 1 else f"{n}#{seen[n]}")
+    return out
+
+
+def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], list[str]]:
+    """Rows and notes for compare, gate, report and drift: relia's own rows as they are, or an
+    evaluation output read the way `relia import` reads it, named `run` (default: its name).
+
+    lerobot-eval output gets the run name as its policy, and seeds from the file, else from
+    lerobot's default --seed 1000 (with a note). Raises ValueError for a file relia doesn't
+    read, a multi-benchmark recording, or an evaluation output with no episodes; store.read's
+    errors (a missing path, a bad rows file) pass through.
+    """
+    path = Path(path)
+    source = _source(path)
+    if source is None:
+        return store.read(path), []
+    run = run or run_names([path])[0]
+    notes: list[str] = []
+    if source == "csv":
+        eps = import_csv(path, run)
+    elif source == "inspect-robots":
+        eps = import_inspect_robots(path, run)
+    elif source == "vla-eval":
+        try:
+            eps, notes = import_vla_eval(path, run)
+        except ValueError as e:
+            if "several benchmarks" in str(e):
+                raise ValueError(
+                    f"{path}: {e}; import it first: relia import {path} --benchmark <name> "
+                    "--name <run> --out <dir>"
+                ) from None
+            raise
+    else:
+        info, _ = _read(path)
+        if "per_task" not in info:
+            raise ValueError(
+                f"{path}: this eval_info.json names no tasks; import it with relia import "
+                "--task <name> --policy <p> --env <env> --out <dir>"
+            )
+        eps = import_eval(path, run, run, "lerobot-eval")
+        if any(ep.get("seed") is None for _, _, t in _tasks(info, None) for ep in t):
+            for e in eps:
+                e.params["seed_assumed"] = True  # compare says pairing is by episode order
+            notes.append(
+                f"{run}: lerobot-eval recorded no seeds, so episode i is taken as seed 1000 + i "
+                "(lerobot's default --seed); for another --seed, use relia import --seed"
+            )
+    if not eps:
+        raise ValueError(f"no episodes in {path}: did the run finish?")
+    return eps, notes

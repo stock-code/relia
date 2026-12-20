@@ -445,18 +445,30 @@ def summary(
 
 
 def load_runs(
-    run_files: list[Path], combine: bool = False
+    run_files: list[Path],
+    combine: bool = False,
+    notes: list[str] | None = None,
+    names: dict[Path, str] | None = None,
 ) -> tuple[dict[Path, list[store.Episode]], dict[Path, list[Path]]]:
     """Rows per run, keyed by the run's first file, and the folders its rows came from (for
     reviews). Without `combine` every file is a run. With it, files holding the same run and task
     (one `relia pick` folder per stress cell) become one run; a clip keeps pointing at the folder
     it was saved in, and a row whose cell and slot another file already holds is refused, since it
-    would count twice."""
+    would count twice. Evaluation outputs (lerobot-eval, inspect-robots, vla-evaluation-harness,
+    CSV) are read as `relia import` reads them, named by `names` (default: their own file names);
+    their notes go to `notes`."""
     runs: dict[Path, list[store.Episode]] = {}
     dirs: dict[Path, list[Path]] = {}
     owner: dict[tuple[str, str], Path] = {}
-    for f in dict.fromkeys(run_files):  # a file named twice is read once
-        eps = store.read(f)
+    from relia.core.importer import load_rows, run_names
+
+    files = list(dict.fromkeys(run_files))  # a file named twice is read once
+    for f, name in zip(files, run_names(files), strict=True):
+        eps, said = load_rows(
+            f, (names or {}).get(f, name)
+        )  # relia rows, or an evaluation output read directly
+        if notes is not None:
+            notes += said
         if not eps:
             continue
         here = f if f.is_dir() else f.parent
@@ -865,7 +877,12 @@ def write_report(
     kind = "synthetic" if synthetic else kind
     sub = f"{total:,} {kind + ' ' if kind else ''}episodes. "
     sub += "Every rate shows its 95% interval and sample size."
-    if len(runs) > 1:
+    if len(runs) > 1 and any(e.params.get("seed_assumed") for v in runs.values() for e in v):
+        sub += (
+            " A run recorded no seeds, so comparisons pair episodes by episode order, assuming "
+            "every run used the same lerobot-eval --seed."
+        )
+    elif len(runs) > 1:
         sub += " Policies on the same task share seeds, so their comparisons are paired."
     body.append(f'<p class="sub">{sub}</p>')
 

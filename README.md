@@ -67,9 +67,16 @@ relia gate relia-demo/current relia-demo/candidate      # for CI: fails only if 
 relia report relia-demo/current relia-demo/candidate --markdown   # a table for a PR
 ```
 
-For your own results, import each `lerobot-eval` output folder first (a CSV with one row per
-episode works too), naming the checkpoint and the benchmark it ran on, then run the same
-commands on `runs/old` and `runs/new`:
+For your own results, point the same commands at the two `lerobot-eval` output folders. An
+inspect-robots log, an AI2 vla-evaluation-harness recording or `*_aggregate.json`, or a CSV with
+one row per episode works the same way:
+
+```bash
+relia compare <old eval folder> <new eval folder>
+```
+
+`relia import` keeps a normalized copy and lets you name the checkpoint, benchmark and `--seed`
+(lerobot-eval before 0.7.1 records no seeds, so a direct read assumes its default, 1000):
 
 ```bash
 relia import <old eval folder> --name old --policy <old checkpoint> --env libero --out runs/old
