@@ -126,7 +126,7 @@ def test_runs_with_one_name_on_both_sides_still_get_their_tables(tmp_path):
     # CI's usual case: main's rows and the PR's rows carry the same run name
     a = cell_dir(tmp_path / "main", "baseline", "act", n=200)
     b = cell_dir(tmp_path / "pr", "baseline", "act", n=200)
-    rc, log, out, summary = run(tmp_path, str(a), str(b))
+    rc, log, _, summary = run(tmp_path, str(a), str(b))
     assert rc == 0, log
     assert "could not build" not in summary
     assert summary.count("| Policy |") == 2 and "Current" in summary and "Candidate" in summary
