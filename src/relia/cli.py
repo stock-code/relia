@@ -741,6 +741,9 @@ def cmd_import(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"Not imported: {exc}")
         return 2
+    if not eps:  # every reader: an empty file is bad input, never "imported 0"
+        print(f"Not imported: no episodes in {args.path}: did the run finish?")
+        return 2
     if out.exists():
         have = {(e.task, e.seed, e.cell) for e in store.read(out)}  # another cell may reuse seeds
         repeats = [e for e in eps if (e.task, e.seed, e.cell) in have]
@@ -775,8 +778,6 @@ def cmd_import(args) -> int:
         print(
             f"From inspect-robots: trials pair by scene and epoch; failures carry the stated "
             f"termination reason; success is {eps[0].setup['scorer']} >= {args.threshold:g}."
-            if eps
-            else "From inspect-robots: no scored trials."
         )
     elif source == "vla-eval":
         for note in vla_notes:
