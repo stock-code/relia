@@ -509,6 +509,16 @@ def cmd_guard(args) -> int:
         _resolve_calibration_arg(args)
     except ValueError as exc:
         return bad(f"--calibration: {exc}")
+    from relia.checks.guard import parse_captures
+
+    try:
+        caps = parse_captures(args.capture)
+    except ValueError as exc:
+        return bad(str(exc))
+    args.captures = [c for c in caps if c[0]]  # named cameras
+    args.capture = caps[0][1] if caps and not args.captures else None
+    if args.captures and not (args.save_ref or args.ref):
+        return bad("named cameras (--capture NAME=SOURCE) compare with a snapshot: add --ref DIR")
     if args.save_ref:
         from relia.checks.guard import save_snapshot
 
@@ -532,10 +542,14 @@ def cmd_guard(args) -> int:
         if "frame_shape" in meta:
             h, w = meta["frame_shape"][:2]
             print(f"  ref.npy  {w}x{h} frame from {meta['camera_source']}")
+        for name, cam in (meta.get("cameras") or {}).items():
+            h, w = cam["frame_shape"][:2]
+            print(f"  {cam['file']}  {w}x{h} frame from camera {name} ({cam['source']})")
         live = (
-            [] if "frame_shape" not in meta
-            else ["--capture", str(args.capture)] if args.capture is not None
-            else ["--live-image", "<a frame saved now>"]
+            [x for n, src in args.captures for x in ("--capture", f"{n}={src}")]
+            + ([] if "frame_shape" not in meta
+               else ["--capture", str(args.capture)] if args.capture is not None
+               else ["--live-image", "<a frame saved now>"])
         )  # fmt: skip
         cal = ["--calibration", str(args.calibration)] if args.calibration else []
         print("Before each session: relia guard --ref " + " ".join(
@@ -548,7 +562,8 @@ def cmd_guard(args) -> int:
             use_snapshot(args)
         except ValueError as exc:
             return bad(str(exc))
-    if not (args.calibration or args.ref_image or args.policy or args.eval_cmd):
+    if not (args.calibration or args.ref_image or args.policy or args.eval_cmd
+            or getattr(args, "view_refs", None)):  # fmt: skip
         return bad("give at least one check: --calibration, --ref-image, --policy or --eval-cmd")
     try:
         checks = _guard_checks(args)
@@ -2383,7 +2398,12 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--tolerance", type=float, default=5.0, help="--calibration: degrees")
     gd.add_argument("--ref-image", help="reference frame (.png/.jpg via OpenCV or Pillow, or .npy)")
     gd.add_argument("--live-image", help="a live frame saved now, same size as the reference")
-    gd.add_argument("--capture", help="or grab the live frame from this OpenCV camera index")
+    gd.add_argument(
+        "--capture",
+        action="append",
+        help="or grab the live frame from this OpenCV camera index; with --save-ref/--ref, "
+        "NAME=SOURCE per camera (repeat: --capture front=0 --capture wrist=1)",
+    )
     gd.add_argument("--policy", action="append", help="checkpoint, as check-robot (repeatable)")
     gd.add_argument("--camera", action="append", help="--policy: NAME=INDEX[:WxH]")
     gd.add_argument("--rename-map", help="--policy: robot -> policy feature names")
