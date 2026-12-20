@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/stock-code/relia/actions/workflows/ci.yml/badge.svg)](https://github.com/stock-code/relia/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/relia-robotics)](https://pypi.org/project/relia-robotics/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-black)](https://github.com/stock-code/relia/blob/main/LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-black)
 [![reliarobotics.com](https://img.shields.io/badge/site-reliarobotics.com-black)](https://reliarobotics.com)
 
@@ -11,7 +11,7 @@ relia is a command-line tool for people training robot policies with
 a run, and it tells you whether a new policy is really better than the old one, with error bars,
 instead of leaving you to guess from a handful of trials.
 
-[![The report relia demo writes, on synthetic data](docs/assets/demo-report.png)](https://reliarobotics.com/demo/report)
+[![The report relia demo writes, on synthetic data](https://raw.githubusercontent.com/stock-code/relia/main/docs/assets/demo-report.png)](https://reliarobotics.com/demo/report)
 
 *The report `relia demo` writes (made-up data): each success rate with its 95% interval and
 number of episodes, which policy is better, and how far each one degrades under a darker camera
@@ -77,8 +77,8 @@ relia import <new eval folder> --name new --policy <new checkpoint> --env libero
 relia compare runs/old runs/new
 ```
 
-In another repository's CI, the [GitHub Action](action.yml) (`uses: stock-code/relia@main`)
-runs `relia gate` on two result files. More: [comparing, ranking and gating](docs/commands.md#compare-rank-and-gate-in-ci).
+In another repository's CI, the [GitHub Action](https://github.com/stock-code/relia/blob/main/action.yml) (`uses: stock-code/relia@main`)
+runs `relia gate` on two result files. More: [comparing, ranking and gating](https://github.com/stock-code/relia/blob/main/docs/commands.md#compare-rank-and-gate-in-ci).
 
 **2. Check an eval command before you run it.** relia knows setup mistakes that silently ruin
 `lerobot-eval` runs, such as a camera resolution the checkpoint wasn't trained on:
@@ -88,7 +88,7 @@ relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=l
 ```
 
 For that command it finds two problems, each with the flag that fixes it. More:
-[dataset and eval checks](docs/commands.md#audit-datasets-and-eval-commands).
+[dataset and eval checks](https://github.com/stock-code/relia/blob/main/docs/commands.md#audit-datasets-and-eval-commands).
 
 **3. Check a dataset before you train.** Reads only the dataset's metadata, from the Hugging
 Face Hub or a local folder, and flags known problems such as a feature that never varies:
@@ -110,17 +110,16 @@ relia guard --ref setup --calibration <calibration file> --capture 0 -- <command
 
 The calibration file is the one LeRobot wrote when you calibrated the arm:
 `~/.cache/huggingface/lerobot/calibration/robots/<robot type>/<robot id>.json`, for example
-`robots/so_follower/follower.json`. `--capture 0` is the first camera. `--save-ref` and `--ref`
-are newer than relia 0.1.4 on PyPI. The camera check also needs OpenCV and Pillow, so until
-the next release install it like this:
+`robots/so_follower/follower.json`. `--capture 0` is the first camera. `--save-ref` and
+`--ref` need relia 0.1.5 or newer, and the camera check needs OpenCV and Pillow:
 
 ```bash
-uv tool install git+https://github.com/stock-code/relia --with opencv-python --with pillow
+uv tool install relia-robotics --with opencv-python --with pillow
 ```
 
-With 0.1.4, pass the saved files directly: `--calibration-ref <saved copy> --ref-image <saved frame>`. More:
-[real-robot commands](docs/commands.md#real-robot-so-101) and the
-[real-robot guide](docs/real-robot.md).
+More: the
+[real-robot commands](https://github.com/stock-code/relia/blob/main/docs/commands.md#real-robot-so-101) and the
+[real-robot guide](https://github.com/stock-code/relia/blob/main/docs/real-robot.md).
 
 **5. Run policies in simulation and stress-test them** (optional, heavy: installs torch,
 lerobot 0.7 and the ALOHA and PushT simulators; Python 3.12 or 3.13):
@@ -134,7 +133,7 @@ relia check --policy lerobot/act_aloha_sim_transfer_cube_human --env aloha \
 `relia check` runs 2 episodes, flags known problems and estimates how long a full run takes.
 `relia run` then runs hundreds of seeded episodes under a darker camera, sensor noise, delayed
 commands, moved objects and more, and labels each failure by how far the robot got. More:
-[simulator commands](docs/commands.md#evaluate-and-stress-test).
+[simulator commands](https://github.com/stock-code/relia/blob/main/docs/commands.md#evaluate-and-stress-test).
 
 Or skip installing: drop a `lerobot-eval` results file into
 [reliarobotics.com/check](https://reliarobotics.com/check/), work out how many trials a
@@ -143,10 +142,10 @@ comparison needs with the [calculator](https://reliarobotics.com/calculator/), o
 
 ## Documentation
 
-- [All commands](docs/commands.md), grouped by job, with the notes for Linux and older checkpoints
-- [Real robot sessions](docs/real-robot.md): SO-101 setup, the session flow, how many pairs to expect
-- [What relia has measured](docs/findings.md), with sample sizes
-- [For coding agents](skills/relia/SKILL.md): which command fits which moment, exit codes, JSON output
+- [All commands](https://github.com/stock-code/relia/blob/main/docs/commands.md), grouped by job, with the notes for Linux and older checkpoints
+- [Real robot sessions](https://github.com/stock-code/relia/blob/main/docs/real-robot.md): SO-101 setup, the session flow, how many pairs to expect
+- [What relia has measured](https://github.com/stock-code/relia/blob/main/docs/findings.md), with sample sizes
+- [For coding agents](https://github.com/stock-code/relia/blob/main/skills/relia/SKILL.md): which command fits which moment, exit codes, JSON output
 
 ## How it works
 
@@ -159,19 +158,19 @@ stopping early doesn't create false wins. relia never trains or changes your pol
 
 ## Status
 
-On PyPI as `relia-robotics` (0.1.4). Pre-run checks: `guard` (calibration, camera view, robot
+On PyPI as `relia-robotics`. Pre-run checks: `guard` (calibration, camera view, robot
 inputs, eval command), `check-demos --stats-only` and `check-eval`. Judges `lerobot-eval` output
 from any benchmark (LIBERO: 2,400 SmolVLA episodes), inspect-robots logs (also as an inspect-robots
 analyzer) and CSVs. Runs ALOHA (ACT, SmolVLA), PushT (Diffusion) and a simulated SO-101 itself.
-Results: [docs/findings.md](docs/findings.md). Decisions: `docs/adr/`. Head to head with
+Results: [docs/findings.md](https://github.com/stock-code/relia/blob/main/docs/findings.md). Decisions: `docs/adr/`. Head to head with
 `lerobot-eval`: `docs/competitive-benchmark.md`.
 
 ## Contribute
 
-Bug reports, benchmark adapters and fixes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md)
+Bug reports, benchmark adapters and fixes are welcome: see [CONTRIBUTING.md](https://github.com/stock-code/relia/blob/main/CONTRIBUTING.md)
 for setup, the code layout and the rules every change keeps. Reporting a vulnerability:
-[SECURITY.md](SECURITY.md). Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+[SECURITY.md](https://github.com/stock-code/relia/blob/main/SECURITY.md). Conduct: [CODE_OF_CONDUCT.md](https://github.com/stock-code/relia/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/stock-code/relia/blob/main/LICENSE).

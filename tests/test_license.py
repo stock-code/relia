@@ -23,4 +23,4 @@ def test_package_metadata_declares_mit():
 
 def test_readme_links_the_license():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "MIT" in readme and "](LICENSE)" in readme
+    assert "MIT" in readme and "](https://github.com/stock-code/relia/blob/main/LICENSE)" in readme

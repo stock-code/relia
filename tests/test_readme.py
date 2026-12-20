@@ -13,15 +13,22 @@ def test_no_placeholders():
     assert "uses: stock-code/relia@main" in README and "uses: stock-code/relia@main" in COMMANDS
 
 
-def test_relative_links_resolve():
-    links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", README)
-    local = [x for x in links if not re.match(r"[a-z]+:", x)]
-    assert local, "no relative links found"
-    missing = [x for x in local if not (ROOT / x).exists()]
+def test_links_work_on_pypi_too():
+    # PyPI renders this README as the project page and can't resolve relative paths (0.1.4's
+    # LICENSE and action.yml links were broken there): link files by their full GitHub URL.
+    links = re.findall(r"\]\(([^)]+)\)", README)
+    relative = [x for x in links if not re.match(r"(https?:|#)", x)]
+    assert not relative, relative
+    blob = "https://github.com/stock-code/relia/blob/main/"
+    raw = "https://raw.githubusercontent.com/stock-code/relia/main/"
+    ours = [x.split("#")[0] for x in links if x.startswith((blob, raw))]
+    assert ours, "no links to repo files found"
+    missing = [x for x in ours if not (ROOT / x.removeprefix(blob).removeprefix(raw)).exists()]
     assert not missing, missing
     for doc in ("CONTRIBUTING.md", "SECURITY.md", "skills/relia/SKILL.md", "docs/findings.md",
                 "docs/real-robot.md", "action.yml", "LICENSE"):  # fmt: skip
-        assert f"]({doc})" in README, doc
+        assert f"]({blob}{doc})" in README, doc
+    assert f"]({raw}docs/assets/demo-report.png)" in README
 
 
 def test_browser_tools_and_grouped_commands():
@@ -66,7 +73,7 @@ def test_front_door_has_the_pypi_badge_and_a_real_demo_screenshot():
     assert shot.exists() and shot.stat().st_size < 250_000
     assert shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     top = README[: README.index("## Install")]
-    assert "](docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
+    assert "docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
 
 
 def _getting_started():
@@ -95,7 +102,8 @@ def test_getting_started_jobs_cover_the_main_uses_in_plain_order():
 def test_flags_newer_than_the_pypi_release_say_how_to_get_them():
     jobs = README[README.index("## What you can do") : README.index("## Documentation")]
     assert "--save-ref" in jobs
-    assert "uv tool install git+https://github.com/stock-code/relia --with opencv-python" in jobs
+    assert "uv tool install relia-robotics --with opencv-python --with pillow" in jobs
+    assert "0.1.5 or newer" in jobs
 
 
 def test_the_calibration_placeholder_says_where_the_file_is():
@@ -119,7 +127,7 @@ def test_the_full_command_list_lives_in_the_docs_and_each_job_links_to_it():
     jobs = README[README.index("## What you can do") : README.index("## Documentation")]
     for anchor in ("compare-rank-and-gate-in-ci", "audit-datasets-and-eval-commands",
                    "real-robot-so-101", "evaluate-and-stress-test"):  # fmt: skip
-        assert f"](docs/commands.md#{anchor})" in jobs, anchor
+        assert f"docs/commands.md#{anchor})" in jobs, anchor
     for heading in ("Compare, rank and gate in CI", "Audit datasets and eval commands",
                     "Real robot (SO-101)", "Evaluate and stress-test"):  # fmt: skip
         assert f"\n## {heading}\n" in COMMANDS, heading
@@ -157,4 +165,4 @@ def test_the_module_table_matches_the_folders():
 def test_the_readme_is_for_users_and_leaves_the_code_layout_to_contributing():
     for dev in ("tests/test_layout.py", "local-ci.sh", "`cli.py`", "| Folder |"):
         assert dev not in README, dev
-    assert "](CONTRIBUTING.md)" in README[README.index("## Contribute") :]
+    assert "/CONTRIBUTING.md)" in README[README.index("## Contribute") :]
