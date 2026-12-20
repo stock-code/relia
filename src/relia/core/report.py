@@ -445,14 +445,18 @@ def summary(
 
 
 def load_runs(
-    run_files: list[Path], combine: bool = False, notes: list[str] | None = None
+    run_files: list[Path],
+    combine: bool = False,
+    notes: list[str] | None = None,
+    names: dict[Path, str] | None = None,
 ) -> tuple[dict[Path, list[store.Episode]], dict[Path, list[Path]]]:
     """Rows per run, keyed by the run's first file, and the folders its rows came from (for
     reviews). Without `combine` every file is a run. With it, files holding the same run and task
     (one `relia pick` folder per stress cell) become one run; a clip keeps pointing at the folder
     it was saved in, and a row whose cell and slot another file already holds is refused, since it
     would count twice. Evaluation outputs (lerobot-eval, inspect-robots, vla-evaluation-harness,
-    CSV) are read as `relia import` reads them; their notes go to `notes`."""
+    CSV) are read as `relia import` reads them, named by `names` (default: their own file names);
+    their notes go to `notes`."""
     runs: dict[Path, list[store.Episode]] = {}
     dirs: dict[Path, list[Path]] = {}
     owner: dict[tuple[str, str], Path] = {}
@@ -460,7 +464,9 @@ def load_runs(
 
     files = list(dict.fromkeys(run_files))  # a file named twice is read once
     for f, name in zip(files, run_names(files), strict=True):
-        eps, said = load_rows(f, name)  # relia rows, or an evaluation output read directly
+        eps, said = load_rows(
+            f, (names or {}).get(f, name)
+        )  # relia rows, or an evaluation output read directly
         if notes is not None:
             notes += said
         if not eps:

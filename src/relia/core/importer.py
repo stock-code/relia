@@ -619,8 +619,9 @@ def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], 
                 "--task <name> --policy <p> --env <env> --out <dir>"
             )
         eps = import_eval(path, run, run, "lerobot-eval")
-        if any(not ep.get("seed") and ep.get("seed") != 0 for _, _, t in _tasks(info, None)
-               for ep in t):  # fmt: skip
+        if any(ep.get("seed") is None for _, _, t in _tasks(info, None) for ep in t):
+            for e in eps:
+                e.params["seed_assumed"] = True  # compare says pairing is by episode order
             notes.append(
                 f"{run}: lerobot-eval recorded no seeds, so episode i is taken as seed 1000 + i "
                 "(lerobot's default --seed); for another --seed, use relia import --seed"

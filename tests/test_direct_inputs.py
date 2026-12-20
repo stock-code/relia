@@ -147,3 +147,19 @@ def test_run_names_are_unique_and_short():
     assert run_names([Path("x/old/eval"), Path("y/new/eval")]) == ["old/eval", "new/eval"]
     assert run_names([Path("a/eval_info.json"), Path("b.csv")]) == ["a", "b"]
     assert run_names([Path("same.csv"), Path("same.csv")]) == ["same", "same#2"]
+
+
+def test_assumed_seeds_are_not_called_shared_seeds(tmp_path, capsys):
+    a = _lerobot(tmp_path / "seed1100", [True, False] * 15)
+    b = _lerobot(tmp_path / "seed1080", [True] * 30)
+    assert main(["compare", str(a), str(b), "--json"]) == 0
+    pairing = _json_out(capsys)["pairing"]
+    assert "seeds both runs share" not in pairing
+    assert "episode order" in pairing and "--seed" in pairing
+
+
+def test_gate_names_same_named_folders_apart(tmp_path, capsys):
+    a = _lerobot(tmp_path / "old" / "eval", [True] * 20)
+    b = _lerobot(tmp_path / "new" / "eval", [True] * 20)
+    assert main(["gate", str(a), str(b)]) == 0
+    assert "new/eval vs old/eval" in capsys.readouterr().out

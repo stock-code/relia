@@ -199,8 +199,14 @@ def _pairing_note(a, b, axis, severity, paired: bool, n: int, clusters=None) -> 
     sa = {e.slot for e in a if e.cell == key}
     sb = {e.slot for e in b if e.cell == key}
     unit = "placements" if any(e.params.get("placement") for e in a) else "seeds"
-    if paired:
+    if paired and any(e.params.get("seed_assumed") for e in (*a, *b)):
+        note = (
+            f"Paired on episode order ({n} pairs): a run recorded no seeds, so this assumes both "
+            "used the same lerobot-eval --seed; if not, relia import --seed pairs them right."
+        )
+    elif paired:
         note = f"Paired on the {n} {unit} both runs share."
+    if paired:
         if clusters and len(set(clusters)) < len(clusters):
             note += (
                 f" They replay {len(set(clusters))} starting states (the seed doesn't pick "
@@ -1052,6 +1058,7 @@ def _load_pair(a: Path, b: Path):
 def _gate_sides(args):
     """Each side's rows, or why they can't be gated. Two paths, or `--main`/`--candidate` with one
     file per stress cell: each side's files must hold one run, and no cell and seed twice."""
+    from relia.core.importer import run_names
     from relia.core.report import load_runs
 
     flags = args.main_files or args.candidate_files
@@ -1061,6 +1068,11 @@ def _gate_sides(args):
         return "--main and --candidate both need at least one file"
     if not flags and not (args.main and args.candidate):
         return "gate needs the current and the candidate run"
+    every = [
+        Path(f)
+        for f in (args.main_files or [args.main]) + (args.candidate_files or [args.candidate])
+    ]
+    names = dict(zip(every, run_names(every), strict=True))  # named with both sides in view
     picked = []
     for name, files in (
         ("main", args.main_files or [args.main]),
@@ -1075,7 +1087,7 @@ def _gate_sides(args):
             )
         notes: list[str] = []
         try:
-            runs, _ = load_runs([Path(f) for f in files], combine=True, notes=notes)
+            runs, _ = load_runs([Path(f) for f in files], combine=True, notes=notes, names=names)
         except (OSError, ValueError) as e:
             return str(e)
         for note in notes:
