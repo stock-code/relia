@@ -17,6 +17,9 @@ git config core.hooksPath .githooks   # commit-message check
 - Touching the simulators, the robot driver or demos: `scripts/gate.sh --sim` too.
 - `scripts/local-ci.sh` runs CI in a clean Linux container on your machine (Docker);
   `scripts/local-ci.sh --sim` adds the simulator tests.
+- Touching `core/inspect_plugin.py` or the importer: `scripts/inspect-robots-smoke.sh`, with
+  `pip install . "inspect-robots>=1.0.0"`, runs `inspect-robots analyze relia` on two real logs,
+  as CI does.
 - One change per branch and pull request, in one or two commits. Commit subjects follow
   Conventional Commits: `fix: ...`, `feat(report): ...`, lowercase, at most 72 characters.
 - Fill in the pull request template, including what you did not check.
