@@ -6,98 +6,147 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-black)
 [![reliarobotics.com](https://img.shields.io/badge/site-reliarobotics.com-black)](https://reliarobotics.com)
 
-**A verdict you can trust about your robot policy: is it better, what breaks it, how it fails.**
-
-relia answers three questions around a [LeRobot](https://github.com/huggingface/lerobot) policy,
-on any machine with Python 3.12 or newer (no GPU, no torch):
-
-- **Has the setup drifted since the demos were recorded?** `relia guard` compares the arm's
-  calibration and the camera's view with the recorded ones and starts your command only if they
-  match. A recalibrated joint, a moved camera or a covered lens stops it.
-- **Is something silently wrong before training or evaluating?** `relia check-demos --stats-only`
-  reads a dataset's metadata for traps such as near-zero std; `relia check-eval` checks a
-  `lerobot-eval` command for known setup traps.
-- **Is the new checkpoint really better?** `relia compare`, `gate` and `report` give paired
-  verdicts with 95% intervals ("B is better by 15 points, +7 to +22", or "can't tell yet, about
-  N more episodes would settle it") from `lerobot-eval` output, inspect-robots logs or a CSV.
-
-With the simulator extra it also runs policies itself: hundreds of seeded episodes, stressed
-along camera, motor and world axes, every failure labelled by the furthest stage it reached, and
-`relia race` stops a head-to-head as soon as an anytime-valid test decides.
+relia is a command-line tool for people training robot policies with
+[LeRobot](https://github.com/huggingface/lerobot). It catches setup mistakes before you spend
+a run, and it tells you whether a new policy is really better than the old one, with error bars,
+instead of leaving you to guess from a handful of trials.
 
 [![The report relia demo writes, on synthetic data](docs/assets/demo-report.png)](https://reliarobotics.com/demo/report)
 
-*The report `relia demo` writes, on synthetic data: each rate with its interval and sample size,
-the head-to-head verdict, and where each stress breaks a policy.*
+*The report `relia demo` writes (made-up data): each success rate with its 95% interval and
+number of episodes, which policy is better, and how far each one degrades under a darker camera
+image or delayed commands.*
 
-Why this problem: reliability, not intelligence, is the bottleneck every part of robotics names.
+**Why it matters.** Robot evaluations are small and noisy. 14 successes out of 20 against 17 out
+of 20 looks like a win, but the true difference could be anywhere from 11 points worse to 39
+points better. Telling 70% from 85% reliably takes about 120 episodes per policy. relia says which
+case you are in, and how many more episodes would settle it.
 
-## Try it in your browser (no install)
+## Install
 
-Drop a `lerobot-eval` file into [reliarobotics.com/check](https://reliarobotics.com/check/), work
-out how many trials a comparison needs with the [calculator](https://reliarobotics.com/calculator/),
-or read a [sample report](https://reliarobotics.com/demo/report) (synthetic data).
-
-## Quickstart
-
-The package is `relia-robotics`; the command and the import are `relia`.
+Python 3.12 or newer. No GPU, no torch.
 
 ```bash
-pip install relia-robotics
-relia demo --out relia-demo   # synthetic runs (marked as such), a gate verdict, relia-demo/report.html
+uv tool install relia-robotics
 ```
 
-It prints a summary and a gate verdict like this (synthetic data):
+Or in a virtual environment (on macOS, `pip install` into Homebrew's Python is refused):
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install relia-robotics
+```
+
+The package is `relia-robotics`; the command is `relia`.
+
+## Try it (1 minute, no robot)
+
+```bash
+relia demo --out relia-demo
+```
+
+It makes up two policies, `current` and `candidate`, and writes `relia-demo/report.html` (the
+picture above). It prints, among other lines:
 
 ```text
+- current succeeds 75% of the time (69–80%, n=200).
+- candidate succeeds 90% of the time (84–93%, n=200).
 - Head to head at baseline: candidate is better than current by 15 points (95% interval +7 to +22 points).
-PASS: candidate vs current, 5 cells, family-wise 95%
-  ...
-  better      baseline: 75% -> 90% (n=200/200), change +5 to +24 points
-  ...
-  unsettled   latency 0.5: 88% -> 78% (n=60/60), change -28 to +9 points; ~234 episodes each would settle it
 ```
 
-Then pick your job.
+Read it as: over 200 episodes each, the true rates are very likely inside those ranges, and the
+candidate is better by somewhere between 7 and 22 points. When a range crosses zero, relia says
+"can't tell yet" instead of picking a winner.
 
-**1. Gate the robot before every session.** Once, after recording the demos, keep the
-calibration and a camera frame; then every session compares with them (camera checks need
-`pip install opencv-python`). `--save-ref` and `--ref` come in the release after 0.1.4; with
-0.1.4, pass `--calibration-ref` and `--ref-image` as in [Real robot](#real-robot-so-101).
+## What you can do with it
+
+**1. Find out if a new checkpoint is really better.** On the demo's results:
 
 ```bash
-relia guard --save-ref setup --calibration <calibration.json> --capture 0   # once
-relia guard --ref setup --calibration <calibration.json> --capture 0 -- <your command>   # every session
+relia compare relia-demo/current relia-demo/candidate   # which is better, and by how much
+relia gate relia-demo/current relia-demo/candidate      # for CI: fails only if clearly worse
+relia report relia-demo/current relia-demo/candidate --markdown   # a table for a PR
 ```
 
-**2. Catch dataset and eval traps in seconds.**
+For your own results, import each `lerobot-eval` output folder first (a CSV with one row per
+episode works too), naming the checkpoint and the benchmark it ran on, then run the same
+commands on `runs/old` and `runs/new`:
 
 ```bash
-relia check-demos lerobot/svla_so101_pickplace --stats-only   # a Hub dataset's metadata
+relia import <old eval folder> --name old --policy <old checkpoint> --env libero --out runs/old
+relia import <new eval folder> --name new --policy <new checkpoint> --env libero --out runs/new
+relia compare runs/old runs/new
+```
+
+**2. Check an eval command before you run it.** relia knows setup mistakes that silently ruin
+`lerobot-eval` runs, such as a camera resolution the checkpoint wasn't trained on:
+
+```bash
 relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'
 ```
 
-**3. Prove whether a new checkpoint beat the old one.** On the demo's rows here; turn your own
-`lerobot-eval` output, inspect-robots logs or CSV into rows with `relia import` (below).
+For that command it finds two problems, each with the flag that fixes it.
+
+**3. Check a dataset before you train.** Reads only the dataset's metadata, from the Hugging
+Face Hub or a local folder, and flags known problems such as a feature that never varies:
 
 ```bash
-relia compare relia-demo/current relia-demo/candidate   # paired verdict with its 95% interval
-relia gate relia-demo/current relia-demo/candidate   # for CI: exit 1 only on a clear regression
-relia report relia-demo/current relia-demo/candidate --markdown   # a card for a PR or model card
+relia check-demos lerobot/svla_so101_pickplace --stats-only
 ```
+
+**4. Check the robot hasn't changed since you recorded the demos** (SO-101 or another LeRobot
+arm, plus a camera). Once, right after recording, save
+the arm's calibration and a camera frame; then start every session through `relia guard`, which
+runs your command only if the calibration and camera view still match. A recalibrated joint or
+a moved or covered camera stops it.
+
+```bash
+relia guard --save-ref setup --calibration <calibration file> --capture 0          # once
+relia guard --ref setup --calibration <calibration file> --capture 0 -- <command>  # each time
+```
+
+The calibration file is the one LeRobot wrote when you calibrated the arm:
+`~/.cache/huggingface/lerobot/calibration/robots/<robot type>/<robot id>.json`, for example
+`robots/so_follower/follower.json`. `--capture 0` is the first camera. `--save-ref` and `--ref`
+are newer than relia 0.1.4 on PyPI. The camera check also needs OpenCV and Pillow, so until
+the next release install it like this:
+
+```bash
+uv tool install git+https://github.com/stock-code/relia --with opencv-python --with pillow
+```
+
+With 0.1.4, pass the saved files directly: `--calibration-ref <saved copy> --ref-image <saved frame>`.
+
+**5. Run policies in simulation and stress-test them** (optional, heavy: installs torch,
+lerobot 0.7 and the ALOHA and PushT simulators; Python 3.12 or 3.13):
+
+```bash
+uv tool install "relia-robotics[sim]"
+relia check --policy lerobot/act_aloha_sim_transfer_cube_human --env aloha \
+  --task AlohaTransferCube-v0
+```
+
+`relia check` runs 2 episodes, flags known problems and estimates how long a full run takes.
+`relia run` then runs hundreds of seeded episodes under a darker camera, sensor noise, delayed
+commands, moved objects and more, and labels each failure by how far the robot got.
+
+Or skip installing: drop a `lerobot-eval` results file into
+[reliarobotics.com/check](https://reliarobotics.com/check/), work out how many trials a
+comparison needs with the [calculator](https://reliarobotics.com/calculator/), or open the
+[sample report](https://reliarobotics.com/demo/report).
 
 ## All commands
 
-Every command below works after `pip install relia-robotics` (Python 3.12 or newer, no GPU)
-unless its section says it needs the simulator extra, `pip install "relia-robotics[sim]"`, which
-installs torch, lerobot 0.7.0 and the PushT and ALOHA simulators (Python 3.12 and 3.13; lerobot
-0.7.0 pins numpy below 2.3, so not 3.14). From a checkout, `uv sync` (add `--extra sim`) and put
-`uv run` in front: `uv run relia demo --out relia-demo`.
+Every command, grouped by job. Each works after the install above unless its group says it needs
+the simulator extra, `relia-robotics[sim]`. From a clone of this repository, run `uv sync` (add
+`--extra sim`) and put `uv run` in front: `uv run relia demo --out relia-demo`. Every command
+has `--help`.
 
 ### Audit datasets and eval commands
 
 `check-demos` without `--stats-only` reads the episodes through lerobot, and `race-eval` runs
 `lerobot-eval`: both need `[sim]`. The rest need nothing extra.
+
+<details><summary>Show commands</summary>
 
 ```bash
 relia check-demos <dataset dir or owner/name>  # before training: contradictory or cut-off demos
@@ -114,7 +163,11 @@ relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --
   --out runs/race_ab --chunk 10 --max 200   # lerobot-eval on the same seeds until the test decides
 ```
 
+</details>
+
 ### Compare, rank and gate in CI
+
+<details><summary>Show commands</summary>
 
 ```bash
 relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says if paired; --shared pairs on the seeds both share
@@ -127,8 +180,12 @@ relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model
 relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
 ```
 
+</details>
+
 In another repository's CI, the composite Action runs `relia gate` and fails the job only on a
 clear regression ([action.yml](action.yml)):
+
+<details><summary>Show example</summary>
 
 ```yaml
 - uses: stock-code/relia@main
@@ -137,6 +194,8 @@ clear regression ([action.yml](action.yml)):
     candidate: runs/candidate/episodes.jsonl
 ```
 
+</details>
+
 For per-cell `relia pick` folders, give one path or glob per line; the `verdict` output is
 `error` on bad input.
 
@@ -144,6 +203,8 @@ For per-cell `relia pick` folders, give one path or glob per line; the `verdict`
 
 `check-robot`, `check-calibration` and `guard --calibration` need nothing extra; the camera
 checks need OpenCV and Pillow, and driving the arm needs `[sim]`.
+
+<details><summary>Show commands</summary>
 
 ```bash
 relia check-robot --policy <checkpoint> --camera front=0 --camera wrist=1   # inputs it trained on?
@@ -161,9 +222,13 @@ relia race-real --a <current> --b <candidate> --task "transfer cube" --out runs/
   --robot sim --sim-env aloha --sim-task AlohaTransferCube-v0   # same loop on lerobot's SimRobot
 ```
 
+</details>
+
 ### Evaluate and stress-test
 
 These run policies in the simulators, so they need `[sim]`.
+
+<details><summary>Show commands</summary>
 
 ```bash
 relia check --policy lerobot/act_aloha_sim_transfer_cube_human --env aloha \
@@ -176,15 +241,23 @@ relia pick --policy <ckpt 20k> --policy <ckpt 40k> --policy <ckpt 60k> --env alo
   --task AlohaTransferCube-v0 --out runs/pick   # before the robot: drops each checkpoint once beaten (--axis latency: under stress)
 ```
 
+</details>
+
 ### Verify and review
 
 `verify` reruns simulator rows (`[sim]`); `review` needs nothing extra.
+
+<details><summary>Show commands</summary>
 
 ```bash
 relia verify runs/act/episodes.jsonl   # rerun 3 stored batches; exit 1 if any row differs
 relia verify runs/pick/ckpt/episodes.jsonl --batches 10  # so101-sim rows: rerun on stored placements
 relia review runs/act          # confirm or relabel failures; the report shows rule accuracy
 ```
+
+</details>
+
+## Notes and links
 
 Real robot sessions (SO-101 setup, the session flow, how many pairs to expect): [docs/real-robot.md](docs/real-robot.md).
 

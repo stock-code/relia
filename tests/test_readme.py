@@ -64,14 +64,57 @@ def test_front_door_has_the_pypi_badge_and_a_real_demo_screenshot():
     shot = ROOT / "docs/assets/demo-report.png"
     assert shot.exists() and shot.stat().st_size < 250_000
     assert shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    top = README[: README.index("## Quickstart")]
+    top = README[: README.index("## Install")]
     assert "](docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
 
 
-def test_quickstart_names_three_jobs_before_the_full_command_list():
-    quick = README[README.index("## Quickstart") : README.index("### Audit datasets")]
-    for job in ("relia guard --save-ref", "relia check-demos", "relia compare"):
-        assert job in quick, job
+def _getting_started():
+    return README[: README.index("## All commands")]
+
+
+def test_the_first_line_says_plainly_what_relia_is():
+    first = README.split("\n\n")[2]  # after the title and the badges
+    assert "command-line tool" in first and "LeRobot" in first
+
+
+def test_install_works_on_a_mac_with_homebrew_python():
+    # A bare `pip install` into Homebrew's Python is refused (externally managed environment).
+    install = README[README.index("## Install") : README.index("## Try it")]
+    assert "uv tool install relia-robotics" in install and "python3 -m venv" in install
+
+
+def test_getting_started_jobs_cover_the_main_uses_in_plain_order():
+    jobs = README[README.index("## What you can do") : README.index("## All commands")]
+    for cmd in ("relia compare", "relia check-eval", "relia check-demos", "relia guard"):
+        assert cmd in jobs, cmd
+    # The robot job comes last: three jobs need no robot.
+    assert jobs.index("relia guard") > jobs.index("relia check-demos")
+
+
+def test_flags_newer_than_the_pypi_release_say_how_to_get_them():
+    jobs = README[README.index("## What you can do") : README.index("## All commands")]
+    assert "--save-ref" in jobs
+    assert "uv tool install git+https://github.com/stock-code/relia --with opencv-python" in jobs
+
+
+def test_the_calibration_placeholder_says_where_the_file_is():
+    assert "~/.cache/huggingface/lerobot/calibration/robots/" in _getting_started()
+
+
+def test_getting_started_has_no_unexplained_jargon_or_long_lines():
+    text = _getting_started()
+    for word in ("anytime-valid", "family-wise", "near-zero std", "cells", "McNemar"):
+        assert word not in text, word
+    for block in text.split("```")[1::2]:
+        if block.startswith("text"):
+            continue  # printed output, quoted as relia prints it
+        for line in block.splitlines():
+            assert len(line) <= 100, line
+
+
+def test_the_full_command_list_is_folded():
+    rest = README[README.index("## All commands") : README.index("## How it works")]
+    assert rest.count("<details>") >= 5 and rest.count("<details>") == rest.count("</details>")
 
 
 def test_report_is_listed_with_the_commands_that_need_no_extra():
