@@ -37,7 +37,16 @@ def _tasks(info: dict, task: str | None) -> list[tuple[str, int, list[dict]]]:
     if "per_task" in info:
         out = []
         for t in info["per_task"]:
-            m = t["metrics"]
+            t = t if isinstance(t, dict) else {}
+            m = t.get("metrics") or {}
+            need = ["metrics"] if not m else ["successes", "max_rewards", "sum_rewards"]
+            missing = [k for k in need if k not in (t if k == "metrics" else m)]
+            if missing:
+                raise ValueError(
+                    f"per_task entry {t.get('task_group', '?')} {t.get('task_id', '?')} has no "
+                    f"{', '.join(missing)}: is this lerobot-eval's eval_info.json from a run "
+                    "that finished?"
+                )
             n = len(m["successes"])
             if not (len(m["max_rewards"]) == len(m["sum_rewards"]) == n):
                 raise ValueError(
@@ -159,6 +168,13 @@ def inspect_robots_rows(
     """`import_inspect_robots` on a log already loaded: the file's JSON, or `EvalLog.to_dict()`
     (the inspect-robots analyzer passes the log re-scored from its annotations)."""
     ev = d["eval"]
+    if not d["samples"]:
+        raise ValueError("no trials in this log: did the run finish?")
+    if any(not isinstance(s, dict) or "epochs" not in s for s in d["samples"]):
+        raise ValueError(
+            "this log's samples have no epochs: it looks like a plain Inspect AI log, and relia "
+            "reads inspect-robots logs (one score per scene and epoch)"
+        )
     names = [r["name"] for r in ev.get("rubrics", [])]
     capability = [r["name"] for r in ev.get("rubrics", []) if r.get("kind") == "capability"]
     first_scores = next((e for s in d["samples"] for e in s["epochs"] if e), {})

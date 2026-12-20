@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -167,6 +168,11 @@ def seed_order_pairs(
     shared = sorted(set(ca) & set(cb), key=lambda k: (k[1], k[0]))
     k = distinct_prefix([ca[s] for s in shared])
     return [ca[s].success for s in shared[:k]], [cb[s] for s in shared[:k]], len(shared)
+
+
+def _html_code(text: str) -> str:
+    """Plain text for HTML, with `backtick spans` (written for the terminal) set as code."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(text))
 
 
 def repeat_note(used: int, total: int) -> str:
@@ -852,7 +858,7 @@ def write_report(
     body = [f"<h1>{html.escape(title)}</h1>"]
     synthetic = any(is_synthetic(eps) for eps in runs.values())
     for note in notices(runs.values()):
-        body.append(f'<p class="note"><b>{html.escape(note)}</b></p>')
+        body.append(f'<p class="note"><b>{_html_code(note)}</b></p>')
     total = sum(len(e) for e in runs.values())
     n_real = sum(e.env == "real" for eps in runs.values() for e in eps)
     kind = "real-robot" if n_real == total else ("simulated" if n_real == 0 else "")
