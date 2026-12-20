@@ -113,3 +113,10 @@ def test_save_ref_resolves_the_name(cal_home, tmp_path):
     snap = tmp_path / "snap"
     assert main(["guard", "--save-ref", str(snap), "--calibration", "auto"]) == 0
     assert (snap / "calibration.json").exists()
+
+
+def test_a_missing_json_path_is_refused_not_looked_up(cal_home, tmp_path):
+    _put(cal_home, "so_follower", "follower")
+    for value in ("follower.json", str(tmp_path / "elsewhere" / "follower.json"), "a/b/follower"):
+        with pytest.raises(ValueError, match="no such calibration file"):
+            resolve_calibration(value)

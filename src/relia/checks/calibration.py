@@ -201,6 +201,9 @@ def resolve_calibration(value: str) -> Path:
     given = Path(value).expanduser()
     if given.is_file():
         return given
+    if value.endswith(".json") or value.count("/") > 1 or given.is_absolute():
+        # a path, not a name: never swap in a cached calibration for a file that isn't there
+        raise ValueError(f"no such calibration file: {value}")
     robots = calibration_root() / "robots"
     found = sorted(robots.glob("*/*.json"))
 
@@ -217,8 +220,7 @@ def resolve_calibration(value: str) -> Path:
                 "the calibration file)"
             )
         raise ValueError(f"auto: several lerobot calibrations ({have}); name one")
-    key = value.removesuffix(".json")
-    match = [p for p in found if key in (name(p), p.stem)]
+    match = [p for p in found if value in (name(p), p.stem)]
     if len(match) == 1:
         return match[0]
     if match:
