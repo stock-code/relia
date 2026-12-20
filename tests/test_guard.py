@@ -239,3 +239,106 @@ def test_the_camera_waits_for_exposure_to_settle():
         return False, None
 
     assert _settled_frame(dead, 1.5, clock=lambda: t[0]) is None
+
+
+def _snap(tmp_path, *extra):
+    ok, _ = _cals(tmp_path)
+    ref, _ = _frames(tmp_path)
+    snap = tmp_path / "snap"
+    argv = ["guard", "--save-ref", str(snap), "--calibration", ok, "--live-image", ref, *extra]
+    return snap, ok, ref, argv
+
+
+def test_save_ref_keeps_a_snapshot_and_refuses_to_overwrite_it(tmp_path, capsys):
+    snap, ok, ref, argv = _snap(tmp_path)
+    assert main(argv) == 0
+    assert json.loads((snap / "calibration.json").read_text()) == json.loads(open(ok).read())
+    assert np.array_equal(np.load(snap / "ref.npy"), np.load(ref))
+    meta = json.loads((snap / "snapshot.json").read_text())
+    assert meta["calibration_source"] == ok and meta["camera_source"] == ref
+    assert meta["frame_shape"] == list(np.load(ref).shape) and meta["created_at"].endswith("Z")
+    assert "calibration.json" in capsys.readouterr().out
+    assert main(argv) == 2  # a recorded baseline is never overwritten by accident
+    assert "--force" in capsys.readouterr().err
+    assert main([*argv, "--force"]) == 0
+
+
+def test_save_ref_json_and_its_bad_input(tmp_path, capsys):
+    snap, ok, _ref, argv = _snap(tmp_path)
+    assert main([*argv, "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["saved"] == str(snap) and "ref.npy" in out["files"]
+    for bad in (
+        ["guard", "--save-ref", str(tmp_path / "s2")],  # nothing to save
+        ["guard", "--save-ref", str(tmp_path / "s3"), "--calibration", ok, "--", "true"],
+        ["guard", "--save-ref", str(tmp_path / "s4"), "--calibration", ok, "--ref", str(snap)],
+        ["guard", "--save-ref", str(tmp_path / "s5"), "--calibration", str(tmp_path / "no.json")],
+    ):
+        assert main([bad[0], "--json", *bad[1:]]) == 2, bad
+        assert json.loads(capsys.readouterr().out)["exit_code"] == 2
+
+
+def test_ref_reuses_the_snapshot_and_blocks_what_changed(tmp_path, capsys):
+    from test_calibration import _shift
+
+    snap, ok, ref, argv = _snap(tmp_path)
+    assert main(argv) == 0
+    mark, child = _child(tmp_path)
+    assert (
+        main(["guard", "--ref", str(snap), "--calibration", ok, "--live-image", ref, *child]) == 0
+    )
+    assert mark.exists()
+    mark.unlink()
+    moved = tmp_path / "recal.json"
+    moved.write_text(json.dumps(_shift(_cal(), "shoulder_pan", {"range_min": 20, "range_max": 20})))
+    assert main(["guard", "--ref", str(snap), "--calibration", str(moved), *child]) == 1
+    assert not mark.exists() and "shoulder_pan" in capsys.readouterr().out
+    _, shifted = _frames(tmp_path, camera_shift={"dx": 0.08})
+    assert main(["guard", "--ref", str(snap), "--live-image", shifted, *child]) == 1
+    assert not mark.exists()
+
+
+def test_ref_without_a_snapshot_or_without_a_live_input_exits_2(tmp_path, capsys):
+    ok, _ = _cals(tmp_path)
+    _, live = _frames(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    only_cal = tmp_path / "only_cal"
+    assert main(["guard", "--save-ref", str(only_cal), "--calibration", ok]) == 0
+    for json_out in ([], ["--json"]):
+        for argv in (
+            ["guard", "--ref", str(tmp_path / "missing"), "--calibration", ok],
+            ["guard", "--ref", str(empty), "--calibration", ok],
+            ["guard", "--ref", str(only_cal)],  # nothing live to compare with it
+            ["guard", "--ref", str(only_cal), "--live-image", live],  # no frame in the snapshot
+        ):
+            assert main([*argv, *json_out]) == 2, argv
+            out, err = capsys.readouterr()
+            assert "Traceback" not in out + err
+            if json_out:
+                assert json.loads(out)["exit_code"] == 2
+
+
+def test_a_covered_camera_blocks_with_one_plain_message(tmp_path, capsys):
+    ref, _ = _frames(tmp_path)
+    dark = tmp_path / "dark.npy"
+    np.save(dark, np.full_like(np.load(ref), 2))
+    mark, child = _child(tmp_path)
+    assert main(["guard", "--ref-image", ref, "--live-image", str(dark), *child]) == 1
+    out = capsys.readouterr().out
+    assert "covered, dark or blank" in out and "camera_shift" not in out and not mark.exists()
+    assert "no picture to measure" in out and "reference size" not in out  # no noise numbers
+
+
+def test_snapshots_import_neither_torch_nor_lerobot(tmp_path):
+    snap, ok, ref, argv = _snap(tmp_path)
+    code = (
+        "import sys; from relia.cli import main; "
+        f"a = main({argv!r}); "
+        f"b = main(['guard', '--ref', {str(snap)!r}, '--calibration', {ok!r}, "
+        f"'--live-image', {ref!r}]); "
+        "bad = [m for m in ('torch', 'lerobot') if m in sys.modules]; "
+        "print(a, b, bad); sys.exit(0 if a == b == 0 and not bad else 1)"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

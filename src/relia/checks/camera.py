@@ -111,7 +111,7 @@ def measure_view(cam: str, live, ref, frames):
     import numpy as np
 
     from relia.checks.preflight import Warning_
-    from relia.checks.view_check import MATCH_WEAK, check_view, compare_view
+    from relia.checks.view_check import MATCH_WEAK, blank, check_view, compare_view
 
     stretched = []
     if live.shape[:2] != ref.shape[:2]:
@@ -130,8 +130,9 @@ def measure_view(cam: str, live, ref, frames):
         live = np.asarray(Image.fromarray(live).resize((w, h), Image.BILINEAR))
     v = compare_view(live, ref, frames)
     n = len(frames)
-    if v.match is not None and v.match_floor is not None and v.match < v.match_floor:
-        print(f"{cam} vs the first frame of {n} training episodes: another scene.")
+    if blank(v) or (v.match is not None and v.match_floor is not None and v.match < v.match_floor):
+        what = "no picture to measure" if blank(v) else "another scene"
+        print(f"{cam} vs the first frame of {n} training episodes: {what}.")
         warnings = check_view(v)
         for w_ in warnings:
             print(w_.line())
