@@ -8,6 +8,7 @@ Standard library only.
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import math
 import re
@@ -25,15 +26,21 @@ SLOT_POLICIES = {"pi0", "pi05", "smolvla"}  # pack present cameras first, blanks
 class EnvFacts:
     size: tuple[int, int]  # (height, width) the env renders by default
     cameras: tuple[str, ...]  # policy-side image keys the env produces
-    instruction: bool  # whether the env sends a real language instruction
+    instruction: bool  # whether the env sends a real language instruction for every task
+    task: str = ""  # the default --env.task
 
 
-# lerobot 0.7.1 (main @ 7910c20): envs/configs.py and the gym packages.
+# lerobot 0.7.1 (v0.7.1): envs/configs.py and the gym packages.
 ENV_FACTS = {
     "libero": EnvFacts((360, 360), ("observation.images.image", "observation.images.image2"), True),
-    "aloha": EnvFacts((480, 640), ("observation.images.top",), False),
-    "pusht": EnvFacts((96, 96), ("observation.image",), False),
+    "aloha": EnvFacts((480, 640), ("observation.images.top",), False, "AlohaInsertion-v0"),
+    "pusht": EnvFacts((96, 96), ("observation.image",), False, "PushT-v0"),
 }
+# Tasks that lerobot 0.7.1 sends their reference dataset's instruction (#5390); any other ALOHA
+# or PushT task still gets its gym id, as every task did in 0.7.0 and earlier (#5373).
+INSTRUCTED_SINCE_071 = {"AlohaTransferCube-v0", "AlohaInsertion-v0", "PushT-v0"}
+# Policies whose tokenizer loads custom code only with --policy.trust_remote_code=true (#5384).
+CUSTOM_CODE_POLICIES = {"pi0_fast", "fineart_vla", "wall_x"}
 
 
 @dataclass(frozen=True)
@@ -112,6 +119,31 @@ def _rename_map(text: str) -> dict[str, str]:
         return {k.strip(" '\""): v.strip(" '\"") for k, v in pairs}
 
 
+def _gym_id_prompt(args: dict[str, str], config: dict) -> str | None:
+    """The task whose language policy is sent its gym id as the instruction (#5373), or None."""
+    facts = ENV_FACTS.get(args.get("env.type", ""))
+    if not facts or facts.instruction or config.get("type") not in LANGUAGE_POLICIES:
+        return None
+    if "env.instruction" in args:
+        return None
+    return args.get("env.task") or facts.task
+
+
+def lerobot_before_071() -> bool:
+    """Whether the lerobot installed here is older than 0.7.1. Not installed: unknown, so False
+    (the eval may run on another machine; the note then says what older versions do)."""
+    try:
+        version = importlib.metadata.version("lerobot")
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    parts = re.findall(r"\d+", version)[:3]
+    return tuple(int(x) for x in parts) < (0, 7, 1)
+
+
+def _true(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"true", "1", "yes", "on"}
+
+
 def _interval_half_width(n: int, p: float = 0.8) -> float:
     return 1.96 * math.sqrt(p * (1 - p) / n) * 100
 
@@ -130,20 +162,56 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
     }
     out: list[Warning_] = []
 
-    if (
-        facts
-        and ptype in LANGUAGE_POLICIES
-        and not facts.instruction
-        and "env.instruction" not in args
-    ):
+    task = _gym_id_prompt(args, config)
+    if task and (task not in INSTRUCTED_SINCE_071 or lerobot_before_071()):
+        if task in INSTRUCTED_SINCE_071:
+            why = "the lerobot installed here is older than 0.7.1"
+        else:
+            why = (
+                f"lerobot 0.7.1 sends a real one only for {', '.join(sorted(INSTRUCTED_SINCE_071))}"
+            )
         out.append(
             Warning_(
                 "#5373",
-                f"{ptype} reads a language instruction, but lerobot's {env} env sends its gym id "
-                "instead; SmolVLA scored 0 of 50 on ALOHA that way. Pass the training "
-                "instruction with --env.instruction.",
+                f"{ptype} reads a language instruction, but lerobot's {env} env sends the gym id "
+                f"{task} instead ({why}); SmolVLA scored 0 of 50 on ALOHA that way. Pass the "
+                "training instruction with --env.instruction, or upgrade lerobot to 0.7.1.",
             )
         )
+    renamed_map = _rename_map(args.get("rename_map", ""))
+    targets = list(renamed_map.values())
+    twice = sorted({t for t in targets if targets.count(t) > 1})
+    if twice:
+        sources = [k for k, v in renamed_map.items() if v == twice[0]]
+        out.append(
+            Warning_(
+                "#5316",
+                f"--rename_map sends {' and '.join(sources)} to the same name {twice[0]}: lerobot "
+                "0.7.0 and earlier silently keep only one of them, and 0.7.1 stops with an "
+                "error. Give each key its own name.",
+            )
+        )
+    server = Path(cmd[0]).name if cmd else ""
+    if "trust_remote_code" in args and server != "lerobot-env-server":
+        out.append(
+            Warning_(
+                "#5276",
+                "lerobot 0.7.1 removed lerobot-eval's --trust_remote_code and stops on it: pass "
+                "--env.trust_remote_code=true for an EnvHub environment, or "
+                "--policy.trust_remote_code=true for a policy's custom code.",
+            )
+        )
+    if ptype in CUSTOM_CODE_POLICIES:
+        flag = "model" if server == "lerobot-policy-server" else "policy"
+        if not _true(args.get(f"{flag}.trust_remote_code")):
+            out.append(
+                Warning_(
+                    "#5384",
+                    f"{ptype}'s tokenizer runs custom code, and since lerobot 0.7.1 it loads only "
+                    "with your consent, which the checkpoint can't give: review that code, then "
+                    f"pass --{flag}.trust_remote_code=true.",
+                )
+            )
     if facts and images and ptype == "smolvla":  # measured on SmolVLA only
         h = _int_flag(args, "env.observation_height", facts.size[0])
         w = _int_flag(args, "env.observation_width", facts.size[1])
@@ -160,7 +228,7 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                 )
             )
     if facts and images:
-        renamed = _rename_map(args.get("rename_map", ""))
+        renamed = renamed_map
         produced = {renamed.get(k, k) for k in facts.cameras}
         missing = sorted(set(images) - produced)
         cams = [  # every image slot, in the checkpoint's order, padding included
@@ -223,9 +291,8 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                     "float32 on mps matched CPU exactly. Pass --policy.dtype=float32.",
                 )
             )
-    server = Path(cmd[0]).name == "lerobot-policy-server" if cmd else False
     empty = sorted(k for k in (config.get("input_features") or {}) if "empty_camera" in k)
-    if server and ptype in {"pi0", "pi05"} and empty:
+    if server == "lerobot-policy-server" and ptype in {"pi0", "pi05"} and empty:
         names = ", ".join(k.split(".")[-1] for k in empty)
         out.append(
             Warning_(
@@ -283,6 +350,16 @@ def notes(cmd: list[str], config: dict) -> list[Warning_]:
                 "that was with lerobot 0.6.1 to 0.7.1, the last VLM layer's k_proj/v_proj, which "
                 "the action expert reads, stayed frozen, so it trained less than the recipe "
                 "intends. The eval still measures this checkpoint as it is.",
+            )
+        )
+    task = _gym_id_prompt(args, config)
+    if task in INSTRUCTED_SINCE_071 and not lerobot_before_071():
+        out.append(
+            Warning_(
+                "#5373",
+                f"lerobot 0.7.1 sends {task} its reference dataset's instruction. On lerobot "
+                "0.7.0 and earlier it sends the gym id instead, and a language policy scores "
+                "about 0: upgrade, or pass the training instruction with --env.instruction.",
             )
         )
     if cmd and Path(cmd[0]).name == "lerobot-policy-server":

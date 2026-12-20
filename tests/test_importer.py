@@ -328,3 +328,31 @@ def test_the_report_verdict_counts_repeated_starting_states(tmp_path):
         [out / "a" / "episodes.jsonl", out / "b" / "episodes.jsonl"], tmp_path / "report.html"
     ).read_text()
     assert "replay 4 starting states" in html
+
+
+def test_lerobot_0_7_1_per_episode_seeds_are_used_as_recorded(tmp_path):
+    """lerobot 0.7.1 (#5424) records each episode's seed in per_task[k].metrics.per_episode.
+    Those are the seeds that ran, so they win over the rebuilt `--seed + i`."""
+    d = _eval_dir(tmp_path, "a", [("PushT-v0", 0, [True, False, True])])
+    info = json.loads((d / "eval_info.json").read_text())
+    m = info["per_task"][0]["metrics"]
+    m["per_episode"] = [
+        {"seed": s, "success": ok, "sum_reward": 1.0, "max_reward": 1.0}
+        for s, ok in zip([7, 42, 9], m["successes"], strict=True)
+    ]
+    (d / "eval_info.json").write_text(json.dumps(info))
+    eps = import_eval(d, "a", "p", "pusht", start_seed=1000)
+    assert [e.seed for e in eps] == [7, 42, 9]
+    assert [e.success for e in eps] == [True, False, True]
+    # and a file without them (0.7.0 and earlier) still rebuilds them from --seed
+    old = _eval_dir(tmp_path, "b", [("PushT-v0", 0, [True, False])])
+    assert [e.seed for e in import_eval(old, "b", "p", "pusht", start_seed=1000)] == [1000, 1001]
+
+
+def test_per_episode_seeds_that_do_not_match_the_episode_count_are_refused(tmp_path):
+    d = _eval_dir(tmp_path, "a", [("PushT-v0", 0, [True, False])])
+    info = json.loads((d / "eval_info.json").read_text())
+    info["per_task"][0]["metrics"]["per_episode"] = [{"seed": 1, "success": True}]
+    (d / "eval_info.json").write_text(json.dumps(info))
+    with pytest.raises(ValueError, match="differ in length"):
+        import_eval(d, "a", "p", "pusht", start_seed=1000)

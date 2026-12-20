@@ -668,7 +668,8 @@ def cmd_check_eval(args) -> int:
     if not warnings:
         print(
             "No known traps found in this command (checked: lerobot #5373, #5185, #4578, "
-            "#4614, #5118, #5375, #5525, X-VLA control mode, LIBERO starting states)."
+            "#4614, #5118, #5375, #5525, #5316, #5276, #5384, X-VLA control mode, "
+            "LIBERO starting states)."
         )
     else:
         print(f"{len(warnings)} thing{'s' * (len(warnings) != 1)} to fix before this run counts:")
@@ -2309,7 +2310,10 @@ def main(argv: list[str] | None = None) -> int:
         "--threshold", type=float, default=1.0, help="inspect-robots: success at or above"
     )
     im.add_argument("--out", required=True, help="folder for episodes.jsonl")
-    im.add_argument("--seed", type=int, default=1000, help="the --seed lerobot-eval ran with")
+    im.add_argument(
+        "--seed", type=int, default=1000,
+        help="the --seed lerobot-eval ran with (0.7.1 output records each episode's own)",
+    )  # fmt: skip
     im.add_argument("--task", help="task name, for older output that records none")
     im.add_argument("--policy-type", help="e.g. smolvla: refuse a language policy given the gym id")
     im.add_argument("--append", action="store_true", help="add a chunk run with another --seed")
