@@ -174,6 +174,30 @@ disagree, not how much a policy will lose. **Cut-off endings:** demos that stop 
 still moves; ours stopped as the box crossed the 5 cm success line, and the policy learned to
 lift to about 5 cm and hold it there. It exits 1 when either is found.
 
+### check-demos on public SO-101 teleop data
+
+The faults above were found on scripted demos. To see how often check-demos raises a false alarm
+on human teleoperation, we ran it on 12 public SO-101 teleop datasets from the Hugging Face Hub
+(Apache-2.0, 963 demos; 3 were LeRobot v2.1 sets read through local v3.0 copies made with
+lerobot's converter). A 13th set, also converted from v2.1, could not be read (its video failed
+to decode in torchcodec); check-demos exited 2 with the error, as it does for any input it can't
+read.
+
+- **Exit 1 (contradictions, or at least half the demos cut off):** 0/12 sets (95% 0–24%). No
+  joint was flagged in any set; the highest shares were 7/75 and 7/80 demos, under the one-in-ten
+  line.
+- **Recording-timer note:** it fired on 2/12 sets, both where every demo that ends moving stops
+  at the same length: 9/75 demos (95% 6–21%) at 748 steps (30 s at 25 fps), and 2/50 (95% 1–13%)
+  at 599 steps in a set named for a 20 s limit. A set named for a 40 s limit stayed silent: every
+  demo reached the ceiling, but none was cut in mid-motion.
+- **`--compare` range shift on null data:** splitting each set at random into two halves (20
+  splits per set) called a clear shift on 4/240 splits (95% 1–4%).
+
+Not checked: arms other than the SO-101 (bimanual or mobile robots); the datasets' recording
+settings, which the Hub sets don't include, so a timer is inferred from demos ending at one
+length while still moving; whether a policy trained on these sets would have done better
+without the demos check-demos lists.
+
 Training saves several checkpoints, and the last is not always the best. `relia pick --env
 so101-sim --policy <ckpt1> --policy <ckpt2> ... --task "pick up the box" --out <dir>` runs them
 on the simulated SO-101 on race-real's placement schedule for `--seed`, drops each checkpoint
