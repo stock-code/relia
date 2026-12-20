@@ -99,11 +99,13 @@ def test_getting_started_jobs_cover_the_main_uses_in_plain_order():
     assert jobs.index("relia guard") > jobs.index("relia check-demos")
 
 
-def test_flags_newer_than_the_pypi_release_say_how_to_get_them():
+def test_the_camera_check_installs_with_the_camera_extra():
     jobs = README[README.index("## What you can do") : README.index("## Documentation")]
     assert "--save-ref" in jobs
-    assert "uv tool install relia-robotics --with opencv-python --with pillow" in jobs
-    assert "0.1.5 or newer" in jobs
+    assert 'uv tool install "relia-robotics[camera]"' in jobs
+    assert "--with opencv-python" not in jobs
+    # The README follows the PyPI release, so it names no relia version.
+    assert not re.search(r"relia \d+\.\d+", jobs)
 
 
 def test_the_calibration_placeholder_says_where_the_file_is():

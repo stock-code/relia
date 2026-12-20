@@ -117,11 +117,11 @@ relia guard --ref setup --calibration <calibration file> --capture 0 -- <command
 
 The calibration file is the one LeRobot wrote when you calibrated the arm:
 `~/.cache/huggingface/lerobot/calibration/robots/<robot type>/<robot id>.json`, for example
-`robots/so_follower/follower.json`. `--capture 0` is the first camera. `--save-ref` and
-`--ref` need relia 0.1.5 or newer, and the camera check needs OpenCV and Pillow:
+`robots/so_follower/follower.json`. `--capture 0` is the first camera. The camera check needs
+OpenCV, which the `camera` extra adds:
 
 ```bash
-uv tool install relia-robotics --with opencv-python --with pillow
+uv tool install "relia-robotics[camera]"
 ```
 
 More: the
