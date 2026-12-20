@@ -15,7 +15,7 @@ simulators, on Python 3.12 or 3.13. From a clone of the repository, run `uv sync
 relia check-demos <dataset dir or owner/name>  # before training: contradictory or cut-off demos
 relia check-demos <before> --compare <after>  # contradiction shares and action ranges, before -> after
 relia check-demos <dataset> --json  # the same as JSON, with the episodes to look at first
-relia check-demos <dataset> --stats-only  # metadata only, no lerobot or torch: near-zero std, features without stats
+relia check-demos <dataset> --stats-only  # metadata only, no lerobot or torch: near-zero std, missing or broken stats, flat quantiles (pi05), bad names, blank cameras (full runs check these too)
 relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'  # known traps, before it runs
 relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report
