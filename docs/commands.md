@@ -53,7 +53,9 @@ clear regression ([action.yml](../action.yml)):
 ```
 
 For per-cell `relia pick` folders, give one path or glob per line; the `verdict` output is
-`error` on bad input.
+`error` on bad input. The job's step summary (and the `markdown` output) shows the verdict and,
+on pass or regressed, a table of both runs' success rates with 95% intervals from
+`relia report --markdown`; on bad input it shows the error, never a table. It needs no token.
 
 ## Real robot (SO-101)
 

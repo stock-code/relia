@@ -92,3 +92,12 @@ jobs:
           test "${{ steps.cells.outputs.verdict }}" = pass
           test "${{ steps.typo.outputs.verdict }}" = error
           test "${{ steps.typo.outcome }}" = failure
+      - name: the markdown output has the rates table on a verdict and the error otherwise
+        env:
+          SAME: ${{ steps.same.outputs.markdown }}
+          WORSE: ${{ steps.worse.outputs.markdown }}
+          TYPO: ${{ steps.typo.outputs.markdown }}
+        run: |
+          grep -q "relia gate: pass" <<< "$SAME" && grep -q "| Policy |" <<< "$SAME"
+          grep -q "relia gate: regressed" <<< "$WORSE" && grep -q "95% interval" <<< "$WORSE"
+          grep -q "relia gate: error" <<< "$TYPO" && ! grep -q "| Policy |" <<< "$TYPO"

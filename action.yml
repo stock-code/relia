@@ -18,6 +18,11 @@ outputs:
   verdict:
     description: '"pass", "regressed", or "error" (bad input, such as two runs on one side)'
     value: ${{ steps.gate.outputs.verdict }}
+  markdown:
+    description: >
+      the verdict and, on pass or regressed, a table of both runs' success rates with 95%
+      intervals (relia report --markdown); also written to the job's step summary
+    value: ${{ steps.gate.outputs.markdown }}
 runs:
   using: composite
   steps:
