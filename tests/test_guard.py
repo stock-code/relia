@@ -342,3 +342,17 @@ def test_snapshots_import_neither_torch_nor_lerobot(tmp_path):
     )
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_save_ref_refuses_a_covered_or_black_frame(tmp_path, capsys):
+    """A black baseline makes every later check meaningless (seen on a real webcam: mean 2)."""
+    ok, _ = _cals(tmp_path)
+    dark = tmp_path / "dark.npy"
+    np.save(dark, np.full((96, 128, 3), 2, np.uint8))
+    snap = tmp_path / "snap"
+    assert (
+        main(["guard", "--save-ref", str(snap), "--calibration", ok, "--live-image", str(dark)])
+        == 2
+    )
+    assert "covered, dark or blank" in capsys.readouterr().err
+    assert not snap.exists()  # nothing half-saved

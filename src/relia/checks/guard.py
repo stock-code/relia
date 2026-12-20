@@ -128,6 +128,16 @@ def save_snapshot(args) -> dict:
                     raise ValueError("--capture needs OpenCV: pip install opencv-python") from None
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
+        from relia.checks.view_check import BLANK_MEAN, BLANK_STD, _gray
+
+        g = _gray(frame)
+        if g.mean() < BLANK_MEAN or g.std() < BLANK_STD:
+            raise ValueError(
+                f"the frame from {source} looks covered, dark or blank (mean brightness "
+                f"{g.mean():.0f} and spread {g.std():.0f} of 255), so nothing was saved: every "
+                "later session would be compared with it. Uncover the lens and light the scene "
+                "as when recording; if it is uncovered, try another --capture index"
+            )
     out.mkdir(parents=True, exist_ok=True)
     for name in _SNAPSHOT_FILES:  # --force: nothing of the old snapshot may outlive it
         (out / name).unlink(missing_ok=True)

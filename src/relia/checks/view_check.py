@@ -187,9 +187,17 @@ def compare_view(live: np.ndarray, ref: np.ndarray, frames: list[np.ndarray] | N
     )  # fmt: skip
 
 
+def blank_reference(v: View) -> bool:
+    """The reference itself has no picture (saved with the lens covered or a black stream):
+    nothing can be compared with it."""
+    return bool(v.ref_grey) and (v.ref_grey[0] < BLANK_MEAN or v.ref_grey[1] < BLANK_STD)
+
+
 def blank(v: View) -> bool:
-    """The live frame has no picture (covered, dark or blank) while the reference has one: its
-    shift, tilt and zoom readings are noise."""
+    """No picture to measure: the reference has none, or the live frame has none (covered,
+    dark or blank) while the reference has one. Shift, tilt and zoom readings would be noise."""
+    if blank_reference(v):
+        return True
     if not (v.live_grey and v.ref_grey):
         return False
     (mean, std), (ref_mean, ref_std) = v.live_grey, v.ref_grey
@@ -201,6 +209,14 @@ def check_view(v: View) -> list[Warning_]:
     """Warnings for a moved camera or changed light, each with the matching stress severity.
     Another scene altogether gets one warning: its shift and tilt readings would be noise. So
     does a covered, dark or blank frame: there is no picture to read them from."""
+    if blank_reference(v):
+        ref_mean, ref_std = v.ref_grey  # type: ignore[misc]
+        return [Warning_("view", (
+            f"the reference frame has no picture (mean brightness {ref_mean:.0f} and spread "
+            f"{ref_std:.0f} of 255: saved with the lens covered, or from a camera giving black "
+            "frames), so nothing can be compared with it. Save a new reference with the scene "
+            "in view, as when recording."
+        ))]  # fmt: skip
     if blank(v):
         (mean, std), (ref_mean, ref_std) = v.live_grey, v.ref_grey  # type: ignore[misc]
         return [Warning_("view", (
