@@ -1497,7 +1497,8 @@ def _checked_cameras(LeRobotDataset, args) -> list:
 
 
 def _check_demo_stats(args, bad_input) -> int:
-    """--stats-only: meta/info.json and meta/stats.json only; no lerobot, no torch."""
+    """--stats-only: the normalization stats only (LeRobot meta/info.json + meta/stats.json,
+    OpenPI norm_stats.json, or GR00T meta/stats.json + meta/modality.json); no lerobot, no torch."""
     import json
 
     from relia.checks import dataset_stats
@@ -1505,18 +1506,17 @@ def _check_demo_stats(args, bad_input) -> int:
     if args.compare:
         return bad_input("--stats-only checks one dataset; drop --compare")
     try:
-        info, stats = dataset_stats.load(args.root)
-        found = dataset_stats.audit(info, stats)
+        fmt, found = dataset_stats.audit_path(args.root)
     except ValueError as exc:
         return bad_input(str(exc))
     except OSError as exc:  # the Hub: offline, a 404 for a private or missing dataset
         return bad_input(f"{args.root}: could not fetch its metadata: {exc}")
     code = 1 if found else 0
     if args.json:
-        print(json.dumps({"dataset": args.root, "verdict": "traps" if found else "ok",
-                          "exit_code": code, "findings": found}, indent=2))  # fmt: skip
+        print(json.dumps({"dataset": args.root, "format": fmt, "verdict": "traps" if found
+                          else "ok", "exit_code": code, "findings": found}, indent=2))  # fmt: skip
         return code
-    print(dataset_stats.sentence(found, stats_only=True))
+    print(dataset_stats.sentence(found, stats_only=True, fmt=fmt))
     for f in found:
         print(f"- {f['text']}")
     return code
@@ -1532,8 +1532,8 @@ def _demo_metadata(args) -> list[dict] | None:
         (Path(root) / "meta" / f).is_file() for f in ("info.json", "stats.json")
     ):
         return None
-    try:
-        return dataset_stats.audit(*dataset_stats.load(str(root)))
+    try:  # a GR00T dataset (meta/modality.json) is audited as GR00T: no image stats expected
+        return dataset_stats.audit_path(str(root))[1]
     except ValueError:  # unreadable metadata: lerobot opened the dataset, so say not checked
         return None
 
@@ -2332,8 +2332,9 @@ def main(argv: list[str] | None = None) -> int:
     cd.add_argument(
         "--stats-only",
         action="store_true",
-        help="only meta/info.json and meta/stats.json: near-zero std, features without stats, "
-        "broken stats (no lerobot or torch needed)",
+        help="only the normalization stats: near-zero std, features without stats, broken "
+        "stats (no lerobot or torch needed). Also reads an OpenPI norm_stats.json and an "
+        "Isaac-GR00T meta/stats.json + meta/modality.json",
     )
     cd.add_argument(
         "--json", action="store_true", help="print the check as JSON (episode indices included)"

@@ -1,5 +1,7 @@
-"""check-demos --stats-only: a LeRobot dataset's meta/info.json and meta/stats.json, read
-without lerobot or torch (a local folder, or a Hub dataset id over plain HTTPS).
+"""check-demos --stats-only: a dataset's normalization stats, read without lerobot or torch.
+Three formats: a LeRobot dataset's meta/info.json + meta/stats.json (a local folder, or a Hub
+dataset id over plain HTTPS); an OpenPI norm_stats.json; an Isaac-GR00T meta/stats.json +
+meta/modality.json (the slice map that names each part of the state and action vectors).
 
 Three traps that live only in the metadata and break training or rollout without an error:
 - a joint whose std is near zero (lerobot #5289): an idle joint's std of 1.48e-6 turned a tiny
@@ -194,7 +196,24 @@ def _shape(key: str, spec: dict, st: dict) -> list[dict]:
     return []
 
 
-def _quantiles(key: str, st: dict, names: list[str], skip: set[str]) -> list[dict]:
+def _label(key: str, name: str) -> str:
+    return name if name.startswith((f"{key}[", "state.", "action.")) else f"{key} {name}"
+
+
+FLAT_WHY = {
+    "lerobot": "pi05's QUANTILES normalization divides by q99 - q01, so any move off that value "
+    "becomes huge (lerobot #5716). Use MEAN_STD for this feature or drop the joint.",
+    "openpi": "openpi's quantile normalization (every model but pi0) divides by q99 - q01 + "
+    "1e-6, so any move off that value becomes huge. Recompute the stats on data where it moves, "
+    "or drop the dimension.",
+    "groot": "GR00T's q99 normalization divides by that range, so any move off that value "
+    "becomes huge. Recompute the stats on data where it moves, or drop the dimension.",
+}
+
+
+def _quantiles(
+    key: str, st: dict, names: list[str], skip: set[str], fmt: str = "lerobot"
+) -> list[dict]:
     qs = sorted((int(k[1:]), k) for k in st if QUANTILE.fullmatch(k))
     if not qs:
         return []
@@ -209,7 +228,8 @@ def _quantiles(key: str, st: dict, names: list[str], skip: set[str]) -> list[dic
         if any(b < a for a, b in itertools.pairwise(vals)):
             out.append({
                 "issue": "bad_quantiles", "feature": key, "name": names[j], "value": vals,
-                "text": f"{key} {names[j]}: quantiles {', '.join(k for _, k in qs)} are not in "
+                "text": f"{_label(key, names[j])}: quantiles "
+                f"{', '.join(k for _, k in qs)} are not in "
                 "order. Recompute the dataset's stats.",
             })  # fmt: skip
             continue
@@ -219,9 +239,8 @@ def _quantiles(key: str, st: dict, names: list[str], skip: set[str]) -> list[dic
                 continue  # already reported as a near-zero std
             out.append({
                 "issue": "flat_quantiles", "feature": key, "name": names[j], "value": q["q01"],
-                "text": f"{key} {names[j]} has q01 = q99 = {q['q01']:.4g}: pi05's QUANTILES "
-                "normalization divides by q99 - q01, so any move off that value becomes huge "
-                "(lerobot #5716). Use MEAN_STD for this feature or drop the joint.",
+                "text": f"{_label(key, names[j])} has q01 = q99 = {q['q01']:.4g}: "
+                + FLAT_WHY[fmt],
             })  # fmt: skip
     return out
 
@@ -245,12 +264,13 @@ def _camera(key: str, st) -> list[dict]:
     return []
 
 
-def _broken(key: str, st: dict) -> list[dict]:
+def _broken(key: str, st: dict, hint: str = "") -> list[dict]:
     out = []
 
     def add(name: str, value, why: str) -> None:
+        text = f"{key} {name}: {why}{hint}. Recompute the dataset's stats."
         out.append({"issue": "bad_stats", "feature": key, "name": name, "value": value,
-                    "text": f"{key} {name}: {why}. Recompute the dataset's stats."})  # fmt: skip
+                    "text": text})  # fmt: skip
 
     for field in ("mean", "std", "min", "max", *sorted(k for k in st if QUANTILE.fullmatch(k))):
         if field not in st:
@@ -270,13 +290,196 @@ def _broken(key: str, st: dict) -> list[dict]:
     return out
 
 
-def sentence(findings: list[dict], stats_only: bool = False) -> str:
+CHECKED = {
+    "lerobot": "near-zero std #5289, features without stats #5719, NaN/Inf/negative std/min "
+    "above max, quantiles #5716, names #5551, stats shapes, one-frame episodes #5333, camera stats",
+    "openpi": "near-zero std, NaN/Inf/negative std, q01 above or equal to q99, mean/std/q01/q99 "
+    "lengths; trailing all-zero padding to the model's width is not a trap",
+    "groot": "near-zero std, NaN/Inf/negative std/min above max (#795), q01 above or equal to "
+    "q99, stats lengths, modality.json slices, one-frame episodes",
+}
+WHAT = {"lerobot": "Metadata", "openpi": "Metadata (openpi norm_stats.json)",
+        "groot": "Metadata (GR00T stats.json + modality.json)"}  # fmt: skip
+
+
+def sentence(findings: list[dict], stats_only: bool = False, fmt: str = "lerobot") -> str:
     if not findings:
-        return (
-            "Metadata: no trap found (checked: near-zero std #5289, features without stats "
-            "#5719, NaN/Inf/negative std/min above max, quantiles #5716, names #5551, stats "
-            "shapes, one-frame episodes #5333, camera stats)."
-            + (" The demos themselves were not loaded." if stats_only else "")
+        return f"{WHAT[fmt]}: no trap found (checked: {CHECKED[fmt]})." + (
+            " The demos themselves were not loaded." if stats_only else ""
         )
     n = len(findings)
-    return f"Metadata: {n} problem{'s' * (n != 1)} to fix before training:"
+    return f"{WHAT[fmt]}: {n} problem{'s' * (n != 1)} to fix before training:"
+
+
+# ---- format detection, OpenPI and Isaac-GR00T ----------------------------------------------
+
+
+def audit_path(root: str) -> tuple[str, list[dict]]:
+    """(format, findings) for a LeRobot dataset (folder or Hub id), an OpenPI norm_stats.json
+    (the file or its folder) or an Isaac-GR00T dataset (meta/stats.json + meta/modality.json,
+    or the two files side by side). Raises ValueError / OSError like load()."""
+    p = Path(root)
+    if p.is_file():
+        data = _json(_read(p), root)
+        if "norm_stats" in data or p.name == "norm_stats.json":
+            return "openpi", audit_openpi(data)
+        if p.name == "stats.json" and (p.parent / "modality.json").is_file():
+            return "groot", _groot_folder(p.parent, root)
+        raise ValueError(
+            f"{root}: not a norm_stats.json (OpenPI) or a stats.json beside a modality.json "
+            "(GR00T); for a LeRobot dataset give its folder"
+        )
+    if p.is_dir():
+        if (p / "norm_stats.json").is_file():
+            return "openpi", audit_openpi(_json(_read(p / "norm_stats.json"), root))
+        for d in (p / "meta", p):
+            if (d / "modality.json").is_file() and (d / "stats.json").is_file():
+                return "groot", _groot_folder(d, root)
+    return "lerobot", audit(*load(root))
+
+
+def _read(f: Path) -> str:
+    return f.read_text()
+
+
+def _groot_folder(d: Path, root: str) -> list[dict]:
+    stats = _json(_read(d / "stats.json"), f"{root}: stats.json")
+    modality = _json(_read(d / "modality.json"), f"{root}: modality.json")
+    info = (
+        _json(_read(d / "info.json"), f"{root}: info.json") if (d / "info.json").is_file() else None
+    )
+    return audit_groot(stats, modality, info)
+
+
+def _lengths(key: str, st: dict, fields: tuple[str, ...]) -> list[dict]:
+    n = {f: len(_flat(st[f])) for f in fields if st.get(f) is not None}
+    if len(set(n.values())) <= 1:
+        return []
+    most = max(set(n.values()), key=list(n.values()).count)
+    odd = next(f for f, k in n.items() if k != most)
+    return [{
+        "issue": "stats_shape_mismatch", "feature": key, "name": odd, "value": n[odd],
+        "text": f"{key} {odd} has {n[odd]} values where the other stats have {most}: they "
+        "belong to different versions of this feature. Recompute the stats.",
+    }]  # fmt: skip
+
+
+NEAR_ZERO_WHY = {
+    "openpi": "openpi normalizes by (x - mean) / (std + 1e-6), so any small move becomes huge at "
+    "inference, with no error. Recompute the stats on data where it moves, or drop the dimension.",
+    "groot": "Normalizing it divides by almost nothing, so any small move becomes huge at "
+    "inference, with no error. Recompute the stats on data where it moves, or drop the dimension.",
+}
+
+
+def _vector(key: str, st: dict, labels: list[str], fmt: str) -> list[dict]:
+    """Near-zero std and quantile traps of one stats entry, each index named by labels."""
+    std = _numbers(st.get("std") or [])
+    labels = labels + [f"{key}[{i}]" for i in range(len(labels), len(std))]
+    found, still = [], set()
+    for name, s in zip(labels, std, strict=False):
+        if math.isfinite(s) and 0 <= s < NEAR_ZERO_STD:
+            still.add(name)
+            found.append({
+                "issue": "near_zero_std", "feature": key, "name": name, "value": s,
+                "text": f"{_label(key, name)} has std {s:.3g}: it barely moves in the data. "
+                + NEAR_ZERO_WHY[fmt],
+            })  # fmt: skip
+    qs = {k: st[k] for k in st if QUANTILE.fullmatch(k) and st[k] is not None}
+    width = min((len(_flat(v)) for v in qs.values()), default=0)
+    found.extend(_quantiles(key, qs, labels[:width] if width else labels, still, fmt))
+    return found
+
+
+def _unpad(st: dict) -> dict:
+    """Drop the trailing dimensions whose every stat is exactly 0: openpi pads state and actions
+    to the model's width (pi05_droid: 8 real dims, 32 stored), and padding is always 0, so
+    normalizing it gives 0, not a blow-up."""
+    cols = {f: _numbers(v) for f, v in st.items() if v is not None and f in ("mean", "std",
+            "q01", "q99")}  # fmt: skip
+    if not cols or len({len(c) for c in cols.values()}) != 1:
+        return st
+    end = len(next(iter(cols.values())))
+    while end > 0 and all(c[end - 1] == 0.0 for c in cols.values()):
+        end -= 1
+    return {f: (c[:end] if f in cols else st[f]) for f, c in {**st, **cols}.items()}
+
+
+def audit_openpi(data: dict) -> list[dict]:
+    """Findings for an OpenPI norm_stats.json: {"norm_stats": {key: {mean, std, q01, q99}}}."""
+    norm = data.get("norm_stats")
+    if not isinstance(norm, dict) or not norm:
+        raise ValueError("norm_stats.json has no norm_stats object (is this an OpenPI file?)")
+    found = []
+    for key, st in norm.items():
+        if not isinstance(st, dict):
+            text = f"{key}: its stats are not an object. Recompute the stats."
+            found.append({"issue": "bad_stats", "feature": key, "name": None, "value": None,
+                          "text": text})  # fmt: skip
+            continue
+        missing = [f for f in ("mean", "std") if st.get(f) is None]
+        if missing:
+            found.append({
+                "issue": "missing_stats", "feature": key, "name": missing[0], "value": None,
+                "text": f"{key} has no {' or '.join(missing)}: openpi's NormStats needs both, so "
+                "loading these stats fails. Recompute the stats.",
+            })  # fmt: skip
+            continue
+        found.extend(_lengths(key, st, ("mean", "std", "q01", "q99")))
+        found.extend(_broken(key, {f: v for f, v in st.items() if v is not None}))
+        found.extend(_vector(key, _unpad(st), [], "openpi"))
+    return found
+
+
+GROOT_COLUMN = {"state": "observation.state", "action": "action"}  # GR00T's own defaults
+GROOT_FIELDS = ("mean", "std", "min", "max", "q01", "q99")
+
+
+def audit_groot(stats: dict, modality: dict, info: dict | None = None) -> list[dict]:
+    """Findings for an Isaac-GR00T dataset. GR00T normalizes state and action only (no image
+    stats), each sliced into named parts by modality.json."""
+    found = _episodes(info) if info else []
+    seen = set()
+    for kind, default in GROOT_COLUMN.items():
+        groups = modality.get(kind)
+        if not isinstance(groups, dict):
+            continue
+        by_col: dict[str, list] = {}
+        for g, spec in groups.items():
+            col = spec.get("original_key", default) if isinstance(spec, dict) else default
+            by_col.setdefault(col, []).append((g, spec))
+        for col, parts in by_col.items():
+            st = stats.get(col)
+            if not isinstance(st, dict):
+                found.append({
+                    "issue": "missing_stats", "feature": col, "name": None, "value": None,
+                    "text": f"modality.json reads {kind} from {col}, which has no stats in "
+                    "stats.json, so GR00T has nothing to normalize it with. Recompute the "
+                    "dataset's stats.",
+                })  # fmt: skip
+                continue
+            seen.add(col)
+            width = len(_flat(st.get("mean", st.get("std", []))))
+            labels = [f"{col}[{i}]" for i in range(width)]
+            for g, spec in parts:
+                lo = spec.get("start") if isinstance(spec, dict) else None
+                hi = spec.get("end") if isinstance(spec, dict) else None
+                ints = all(isinstance(v, int) and not isinstance(v, bool) for v in (lo, hi))
+                if not (ints and 0 <= lo < hi <= width):
+                    found.append({
+                        "issue": "bad_modality_slice", "feature": col, "name": f"{kind}.{g}",
+                        "value": [lo, hi],
+                        "text": f"modality.json {kind}.{g} is start {lo!r}, end {hi!r}, but "
+                        f"{col} has {width} values (needs 0 <= start < end <= {width}): GR00T "
+                        "reads the wrong joints or an empty slice. Fix the start and end.",
+                    })  # fmt: skip
+                    continue
+                for i in range(lo, hi):
+                    labels[i] = f"{kind}.{g}[{i}]"
+            found.extend(_lengths(col, st, GROOT_FIELDS))
+            found.extend(_vector(col, st, labels, "groot"))
+    hint = " (GR00T #795: merging datasets can turn a constant dimension's std into NaN)"
+    for key, st in stats.items():
+        if isinstance(st, dict) and key not in INDEX_COLUMNS:
+            found.extend(_broken(key, st, hint if key in seen else ""))
+    return found
