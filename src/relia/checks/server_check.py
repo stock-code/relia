@@ -328,7 +328,56 @@ def _plain(v):
     return v
 
 
-def lines(rep: dict) -> list[str]:
+SCHEMES = ("http://", "https://", "ws://", "wss://")
+
+
+def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, prefix=""):
+    """Check the options of a server probe: (deadline in ms or None, observation or None).
+    PREFIX names the flags (--n or --server-n). Bad options raise ValueError."""
+    from pathlib import Path
+
+    if not url.startswith(SCHEMES):
+        raise ValueError(f"{url}: give an http://, https://, ws:// or wss:// URL")
+    if n < 2:
+        raise ValueError(f"--{prefix}n needs at least 2 timed calls")
+    if warmup < 0:
+        raise ValueError("--warmup must be 0 or more")
+    if (fps is None) != (chunk_size is None):
+        raise ValueError("--fps and --chunk-size go together: the deadline is chunk_size / fps")
+    if deadline_ms is not None and fps is not None:
+        raise ValueError("give either --deadline-ms or --fps with --chunk-size, not both")
+    named = {"fps": fps, "chunk-size": chunk_size, "deadline-ms": deadline_ms,
+             f"{prefix}timeout": timeout}  # fmt: skip
+    for name, v in named.items():
+        if v is not None and v <= 0:
+            raise ValueError(f"--{name} must be above 0")
+    deadline = chunk_size / fps * 1000 if fps is not None else deadline_ms
+    if not obs_path:
+        return deadline, None
+    try:
+        obs = json.loads(Path(obs_path).read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"--{prefix}obs {obs_path}: could not read a JSON observation: {exc}"
+        ) from None
+    if not isinstance(obs, dict):
+        raise ValueError(f"--{prefix}obs {obs_path}: the observation must be a JSON object")
+    return deadline, obs
+
+
+def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
+    """Why the server could not be probed; with relia's synthetic observation, the hint to send
+    a real one (a server that rejects it may accept its own inputs)."""
+    hint = (
+        "; relia sent its small synthetic observation: pass "
+        f"--{prefix}obs FILE with one real observation for this policy"
+        if obs is None and not str(exc).startswith(("could not reach", "a ws://"))
+        else ""
+    )
+    return f"{url}: {exc}{hint}"
+
+
+def lines(rep: dict, prefix: str = "") -> list[str]:
     lat = rep["latency_ms"]
     out = [
         f"check-server {rep['url']} ({rep['transport']}): {rep['calls']} timed calls after "
@@ -350,7 +399,7 @@ def lines(rep: dict) -> list[str]:
     )
     if rep["synthetic_probe"]:
         out.append(
-            "probe: relia's small synthetic observation; pass --obs FILE with one real "
+            f"probe: relia's small synthetic observation; pass --{prefix}obs FILE with one real "
             "observation to time the real input size"
         )
     out.append("Verdict: OK" if rep["verdict"] == "ok" else "Verdict: FAILED")

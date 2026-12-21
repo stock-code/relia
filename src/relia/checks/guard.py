@@ -77,7 +77,27 @@ def run_checks(args) -> list[dict]:
         except OSError as exc:
             raise ValueError(f"--eval-cmd: {exc}") from None
         out.append({"check": "eval", "ok": not warnings, "lines": [w.line() for w in warnings]})
+    if getattr(args, "server", None):
+        out.append(_server(args))
     return out
+
+
+def _server(args) -> dict:
+    """The server check: the policy server probed as check-server does, with its report's
+    latency, deadline and action fields in the entry. Can't be probed: ValueError (exit 2)."""
+    from relia.checks import server_check as sc
+
+    obs = args.server_settings[1]
+    try:
+        rep = sc.run(
+            args.server, n=args.server_n, warmup=2, obs=obs, timeout=args.server_timeout,
+            deadline_ms=args.server_settings[0], sensitivity=True,
+        )  # fmt: skip
+    except sc.ServerError as exc:
+        raise ValueError("--server " + sc.failure(args.server, exc, obs, "server-")) from None
+    lines = [x for x in sc.lines(rep, "server-") if not x.startswith("Verdict:")]
+    return {"check": "server", "ok": rep["verdict"] == "ok", "lines": lines,
+            **{k: v for k, v in rep.items() if k != "verdict"}}  # fmt: skip
 
 
 def _compare(ref, live) -> tuple[bool, list[str]]:

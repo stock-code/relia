@@ -520,6 +520,22 @@ def cmd_guard(args) -> int:
         print(f"relia: guard: {msg}", file=sys.stderr)
         return 2
 
+    server_opts = [f for f, v in (("--fps", args.fps), ("--chunk-size", args.chunk_size),
+                                  ("--deadline-ms", args.deadline_ms),
+                                  ("--server-obs", args.server_obs)) if v is not None]  # fmt: skip
+    if args.server:
+        from relia.checks import server_check
+
+        try:
+            args.server_settings = server_check.settings(
+                args.server, args.server_n, 0, args.fps, args.chunk_size, args.deadline_ms,
+                args.server_timeout, args.server_obs, prefix="server-",
+            )  # fmt: skip
+        except ValueError as exc:
+            msg = str(exc)
+            return bad(msg if msg.startswith("--") else f"--server {msg}")
+    elif server_opts:
+        return bad(f"{', '.join(server_opts)} set the policy-server check: add --server URL")
     try:
         _resolve_calibration_arg(args)
     except ValueError as exc:
@@ -545,7 +561,7 @@ def cmd_guard(args) -> int:
         if command:
             return bad("--save-ref keeps a snapshot and starts nothing: drop the command")
         if (args.ref or args.ref_image or args.calibration_ref or args.policy or args.eval_cmd
-                or args.min_fps is not None):  # fmt: skip
+                or args.min_fps is not None or args.server):  # fmt: skip
             return bad(
                 "--save-ref takes only --calibration and a frame (--live-image or --capture)"
             )
@@ -583,9 +599,11 @@ def cmd_guard(args) -> int:
             use_snapshot(args)
         except ValueError as exc:
             return bad(str(exc))
-    if not (args.calibration or args.ref_image or args.policy or args.eval_cmd
+    if not (args.calibration or args.ref_image or args.policy or args.eval_cmd or args.server
             or getattr(args, "view_refs", None)):  # fmt: skip
-        return bad("give at least one check: --calibration, --ref-image, --policy or --eval-cmd")
+        return bad(
+            "give at least one check: --calibration, --ref-image, --policy, --eval-cmd or --server"
+        )
     try:
         checks = _guard_checks(args)
     except ValueError as exc:
@@ -1561,42 +1579,20 @@ def cmd_check_server(args) -> int:
         print(f"relia: {msg}", file=sys.stderr)
         return 2
 
-    if not args.url.startswith(("http://", "https://", "ws://", "wss://")):
-        return bad(f"{args.url}: give an http://, https://, ws:// or wss:// URL")
-    if args.n < 2 or args.warmup < 0:
-        return bad("--n needs at least 2 timed calls (and --warmup 0 or more)")
-    if (args.fps is None) != (args.chunk_size is None):
-        return bad("--fps and --chunk-size go together: the deadline is chunk_size / fps")
-    if args.deadline_ms is not None and args.fps is not None:
-        return bad("give either --deadline-ms or --fps with --chunk-size, not both")
-    for name in ("fps", "chunk_size", "deadline_ms", "timeout"):
-        v = getattr(args, name)
-        if v is not None and v <= 0:
-            return bad(f"--{name.replace('_', '-')} must be above 0")
-    deadline = args.deadline_ms
-    if args.fps is not None:
-        deadline = args.chunk_size / args.fps * 1000
-    obs = None
-    if args.obs:
-        try:
-            obs = json.loads(Path(args.obs).read_text())
-        except (OSError, ValueError) as exc:
-            return bad(f"--obs {args.obs}: could not read a JSON observation: {exc}")
-        if not isinstance(obs, dict):
-            return bad(f"--obs {args.obs}: the observation must be a JSON object")
+    try:
+        deadline, obs = server_check.settings(
+            args.url, args.n, args.warmup, args.fps, args.chunk_size, args.deadline_ms,
+            args.timeout, args.obs,
+        )  # fmt: skip
+    except ValueError as exc:
+        return bad(str(exc))
     try:
         rep = server_check.run(
             args.url, n=args.n, warmup=args.warmup, obs=obs, timeout=args.timeout,
             deadline_ms=deadline, sensitivity=not args.no_sensitivity,
         )  # fmt: skip
     except server_check.ServerError as exc:
-        hint = (
-            "; relia sent its small synthetic observation: pass --obs FILE with one real "
-            "observation for this policy"
-            if obs is None and not str(exc).startswith(("could not reach", "a ws://"))
-            else ""
-        )
-        return bad(f"{args.url}: {exc}{hint}")
+        return bad(server_check.failure(args.url, exc, obs))
     code = 0 if rep["verdict"] == "ok" else 1
     if args.json:
         print(json.dumps({**rep, "exit_code": code}, indent=2))
@@ -2568,6 +2564,20 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--camera", action="append", help="--policy: NAME=INDEX[:WxH]")
     gd.add_argument("--rename-map", help="--policy: robot -> policy feature names")
     gd.add_argument("--eval-cmd", help="a lerobot-eval command, quoted, checked as check-eval")
+    gd.add_argument(
+        "--server",
+        metavar="URL",
+        help="a remote policy server, checked as check-server: http(s):// JSON or ws(s):// "
+        "OpenPI; blocks on a p95 over the deadline, NaN/Inf, changing shape or frozen actions",
+    )
+    gd.add_argument("--fps", type=float, help="--server: control rate; with --chunk-size")
+    gd.add_argument("--chunk-size", type=int, help="--server: actions per chunk the robot plays")
+    gd.add_argument("--deadline-ms", type=float, help="--server: round-trip budget in ms")
+    gd.add_argument("--server-obs", metavar="FILE", help="--server: one real observation as JSON")
+    gd.add_argument("--server-n", type=int, default=10, help="--server: timed calls (default 10)")
+    gd.add_argument(
+        "--server-timeout", type=float, default=10.0, help="--server: seconds per call (default 10)"
+    )
     gd.add_argument(
         "--save-ref",
         metavar="DIR",

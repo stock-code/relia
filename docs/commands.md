@@ -77,6 +77,7 @@ relia guard --save-ref setup --calibration <calibration.json> --capture 0   # af
 relia guard --ref setup --calibration <calibration.json> --capture 0 -- <your command>   # each session: compare with it
 relia guard --save-ref setup --capture front=0 --capture wrist=1   # several cameras: name each; --ref then checks every one (view (front), view (wrist))
 relia guard --ref setup --capture 0 --min-fps 25 -- <your command>   # also block a camera slower than 25 fps; a frozen camera (5+ identical frames in a row while it settles) always blocks, and --save-ref refuses it
+relia guard --ref setup --calibration <calibration.json> --server ws://gpu:8000 --fps 30 --chunk-size 50 -- <your command>   # also probe the remote policy server as check-server does; a p95 over the chunk deadline, NaN/Inf, a changing shape or frozen actions block the command; unreachable: exit 2
 relia check-server ws://<host>:8000 --fps 15 --chunk-size 10 --obs obs.json   # an OpenPI policy server (needs the [server] extra): p95 round trip within the chunk deadline (chunk_size / fps), actions finite, same shape, different for different inputs
 relia check-server http://<host>:8000/act --deadline-ms 100 --obs obs.json   # any HTTP endpoint that takes a JSON observation and returns {"actions": [...]}
 relia replay-scripted --robot so101 --port <port> --out runs/scripted-arm  # setup check, no policy
