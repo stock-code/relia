@@ -7,6 +7,12 @@ Two protocols:
   connect the server sends its metadata, then each message is one msgpack observation and the
   reply is msgpack with "actions"; numpy arrays travel as {__ndarray__, data, dtype, shape}; a
   text frame is the server's traceback. Needs websockets and msgpack (the [server] extra).
+- zmq://host:port: Isaac-GR00T's PolicyServer (gr00t/policy/server_client.py): ZeroMQ REQ/REP on
+  tcp://host:port, msgpack requests {"endpoint": "ping" | "get_modality_config" | "get_action",
+  "data": {"observation", "options"}}; get_action replies (action dict of arrays, info), an
+  error as {"error": ...}. Arrays travel in msgpack_numpy's layout {nd, type, kind, shape, data}
+  or as {__ndarray_class__, as_npy}; object arrays would be unpickled, so they are refused
+  unread, as GR00T's own client does. Needs pyzmq and msgpack (the [server] extra).
 
 What breaks a session silently: a round trip slower than the time the robot takes to play one
 action chunk (openpi #1104: the arm stalls between chunks), NaN or Inf actions, an action shape
@@ -25,7 +31,7 @@ import urllib.request
 import numpy as np
 
 SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
-INSTALL = 'pip install "relia-robotics[server]" (websockets and msgpack)'
+INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 
 class ServerError(Exception):
@@ -221,12 +227,187 @@ class OpenPIWebsocket:
             pass
 
 
+def _zmq_modules():
+    try:
+        import msgpack
+        import zmq
+    except ImportError:
+        return None
+    return msgpack, zmq
+
+
+def zmq_address(url: str) -> str:
+    """zmq://host:port -> tcp://host:port, GR00T's socket address. ValueError otherwise."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if not (parts.hostname and port) or parts.path.strip("/") or parts.query:
+        raise ValueError(f"{url}: write zmq://host:port (the GR00T server's --host and --port)")
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"tcp://{host}:{port}"
+
+
+def _refuse(what: str):
+    raise ServerError(
+        f"refused {what} from the server: decoding it would unpickle what the server sent, "
+        "which can run code (GR00T's own client refuses it too)"
+    )
+
+
+def _groot_encode(obj):
+    """msgpack_numpy's layout for numpy values, never pickle."""
+    if isinstance(obj, np.ndarray):
+        if obj.dtype.hasobject or obj.dtype.kind == "V":
+            raise TypeError(f"can't send a {obj.dtype} array")
+        a = np.ascontiguousarray(obj)
+        return {b"nd": True, b"type": a.dtype.str, b"kind": b"", b"shape": list(a.shape),
+                b"data": a.tobytes()}  # fmt: skip
+    if isinstance(obj, np.generic):
+        return {b"nd": False, b"type": obj.dtype.str, b"data": obj.tobytes()}
+    return obj
+
+
+def _groot_decode(obj):
+    """Arrays in msgpack_numpy's layout or as .npy bytes; anything that needs pickle refused."""
+    if obj.get("__ndarray_class__", obj.get(b"__ndarray_class__")):
+        payload = obj.get("as_npy", obj.get(b"as_npy"))
+        if not isinstance(payload, bytes):
+            raise ServerError("an array in the reply has no as_npy bytes")
+        import io
+
+        try:
+            return np.load(io.BytesIO(payload), allow_pickle=False)
+        except ValueError:
+            _refuse("an object array (.npy)")
+    if b"nd" in obj:
+        kind, descr = obj.get(b"kind"), obj.get(b"type")
+        if kind in (b"O", "O") or kind in (b"V", "V") or not isinstance(descr, str | bytes):
+            _refuse("an object or structured array")
+        dtype = np.dtype(descr.decode() if isinstance(descr, bytes) else descr)
+        if dtype.hasobject:
+            _refuse("an object array")
+        try:
+            if obj[b"nd"] is True:
+                return np.ndarray(buffer=obj[b"data"], dtype=dtype, shape=obj[b"shape"])
+            return np.frombuffer(obj[b"data"], dtype=dtype)[0]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ServerError(f"a malformed array in the reply: {exc}") from None
+    return obj
+
+
+def groot_packb(obj) -> bytes:
+    import msgpack
+
+    return msgpack.packb(obj, default=_groot_encode)
+
+
+def groot_unpackb(data: bytes):
+    import msgpack
+
+    return msgpack.unpackb(data, object_hook=_groot_decode, raw=False)
+
+
+class _NoReply(ServerError):
+    pass
+
+
+class GrootZmq:
+    name = "groot-zmq"
+
+    def __init__(self, url: str, timeout: float):
+        mods = _zmq_modules()
+        if mods is None:
+            raise ServerError(f"a zmq:// server needs pyzmq and msgpack: {INSTALL}")
+        _, self.zmq = mods
+        self.addr, self.timeout = zmq_address(url), timeout
+        self.ctx = self.zmq.Context()
+        self.sock = self.ctx.socket(self.zmq.REQ)
+        ms = max(1, int(timeout * 1000))
+        for opt, v in ((self.zmq.LINGER, 0), (self.zmq.RCVTIMEO, ms), (self.zmq.SNDTIMEO, ms)):
+            self.sock.setsockopt(opt, v)
+        try:
+            self.sock.connect(self.addr)
+            try:
+                ping = self._call({"endpoint": "ping"}, "a reply to ping")
+            except _NoReply:
+                raise ServerError(
+                    f"could not reach {self.addr}: no reply to ping within {timeout:g} s (is a "
+                    "GR00T policy server running there?)"
+                ) from None
+            except ServerError as exc:
+                raise ServerError(f"ping failed: {exc}") from None
+            self.metadata = {"ping": ping}
+            try:
+                self.metadata["modality_config"] = self._call(
+                    {"endpoint": "get_modality_config"}, "the modality config"
+                )
+            except _NoReply:
+                raise
+            except ServerError:  # optional: a policy without it answers an error
+                pass
+        except Exception:
+            self.close()
+            raise
+
+    def _call(self, request: dict, what: str):
+        try:
+            self.sock.send(groot_packb(request))
+            msg = self.sock.recv()
+        except self.zmq.Again:
+            raise _NoReply(f"timed out after {self.timeout:g} s waiting for {what}") from None
+        except self.zmq.ZMQError as exc:
+            raise ServerError(f"could not reach {self.addr}: {exc}") from None
+        except TypeError as exc:
+            raise ServerError(f"could not send the observation: {exc}") from None
+        if msg == b"ERROR":
+            raise ServerError(f"the server answered ERROR instead of {what}")
+        try:
+            got = groot_unpackb(msg)
+        except ServerError:
+            raise
+        except Exception as exc:
+            raise ServerError(f"{what} is not msgpack: {exc}") from None
+        if isinstance(got, dict) and "error" in got:
+            raise ServerError(f"server error: {str(got['error'])[-400:]}")
+        return got
+
+    def infer(self, obs: dict) -> dict:
+        reply = self._call(
+            {"endpoint": "get_action", "data": {"observation": obs, "options": None}}, "actions"
+        )
+        act = reply[0] if isinstance(reply, list | tuple) and reply else reply
+        if not isinstance(act, dict) or not act:
+            raise ServerError("the reply is not GR00T's (action dict, info)")
+        try:
+            parts = {str(k): np.asarray(v, dtype=np.float64) for k, v in act.items()}
+        except (TypeError, ValueError):
+            raise ServerError("the actions are not numbers (or not rectangular arrays)") from None
+        self.metadata["action_keys"] = list(parts)
+        lead = {a.shape[:-1] for a in parts.values() if a.ndim}
+        if len(lead) != 1 or any(a.ndim == 0 for a in parts.values()):
+            shapes = ", ".join(f"{k} {list(a.shape)}" for k, a in parts.items())
+            raise ServerError(f"the action parts don't line up: {shapes}")
+        return {"actions": np.concatenate(list(parts.values()), axis=-1)}
+
+    def close(self) -> None:
+        with contextlib.suppress(Exception):
+            self.sock.close(linger=0)
+        with contextlib.suppress(Exception):
+            self.ctx.term()
+
+
 def connect(url: str, timeout: float):
     if url.startswith(("http://", "https://")):
         return Http(url, timeout)
     if url.startswith(("ws://", "wss://")):
         return OpenPIWebsocket(url, timeout)
-    raise ValueError(f"{url}: give an http://, https://, ws:// or wss:// URL")
+    if url.startswith("zmq://"):
+        return GrootZmq(url, timeout)
+    raise ValueError(f"{url}: give an http://, https://, ws://, wss:// or zmq:// URL")
 
 
 # ---- the check ------------------------------------------------------------------------------
@@ -328,7 +509,7 @@ def _plain(v):
     return v
 
 
-SCHEMES = ("http://", "https://", "ws://", "wss://")
+SCHEMES = ("http://", "https://", "ws://", "wss://", "zmq://")
 
 
 def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, prefix=""):
@@ -337,7 +518,9 @@ def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, pr
     from pathlib import Path
 
     if not url.startswith(SCHEMES):
-        raise ValueError(f"{url}: give an http://, https://, ws:// or wss:// URL")
+        raise ValueError(f"{url}: give an http://, https://, ws://, wss:// or zmq:// URL")
+    if url.startswith("zmq://"):
+        zmq_address(url)
     if n < 2:
         raise ValueError(f"--{prefix}n needs at least 2 timed calls")
     if warmup < 0:
@@ -371,7 +554,8 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
     hint = (
         "; relia sent its small synthetic observation: pass "
         f"--{prefix}obs FILE with one real observation for this policy"
-        if obs is None and not str(exc).startswith(("could not reach", "a ws://"))
+        if obs is None
+        and not str(exc).startswith(("could not reach", "a ws://", "a zmq://", "ping failed"))
         else ""
     )
     return f"{url}: {exc}{hint}"

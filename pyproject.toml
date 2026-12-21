@@ -39,13 +39,14 @@ sim = ["lerobot[evaluation,pusht,aloha,diffusion,smolvla,feetech,hardware,viz]==
 # The camera checks (guard --capture/--ref-image/--save-ref, check-view): OpenCV opens the camera and
 # reads image files, Pillow is used for images when present. Either one reads a .png.
 camera = ["opencv-python>=4.8", "pillow>=10"]
-# check-server ws://: OpenPI's websocket policy server speaks msgpack over websockets.
-server = ["websockets>=13", "msgpack>=1.0"]
+# check-server ws://: OpenPI's websocket policy server speaks msgpack over websockets;
+# zmq://: Isaac-GR00T's policy server speaks msgpack over ZeroMQ.
+server = ["websockets>=13", "msgpack>=1.0", "pyzmq>=25"]
 # LIBERO installs on Linux only (lerobot packaging); see docs/adr/001.
 libero = ["lerobot[evaluation,libero,smolvla,feetech,hardware,viz]==0.7.0; python_version < '3.14'"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "gymnasium>=1.0", "websockets>=13", "msgpack>=1.0"]  # gymnasium: wrapper tests run in CI too; websockets + msgpack: check-server's ws tests
+dev = ["pytest>=8", "ruff>=0.6", "gymnasium>=1.0", "websockets>=13", "msgpack>=1.0", "pyzmq>=25"]  # gymnasium: wrapper tests run in CI too; websockets, msgpack, pyzmq: check-server's ws and zmq tests
 
 [build-system]
 requires = ["hatchling>=1.27"]  # PEP 639 license fields
