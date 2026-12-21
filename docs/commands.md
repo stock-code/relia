@@ -17,6 +17,8 @@ relia check-demos <before> --compare <after>  # contradiction shares and action 
 relia check-demos <dataset> --json  # the same as JSON, with the episodes to look at first
 relia check-demos <dataset> --camera all  # every camera in one run: each finds its own look-alikes
 relia check-demos <dataset> --stats-only  # metadata only, no lerobot or torch: near-zero std, missing or broken stats, flat quantiles (pi05), bad names, blank cameras (full runs check these too)
+relia check-demos assets/<config>/norm_stats.json --stats-only  # an OpenPI norm_stats.json (or its folder): near-zero std, NaN, flat or inverted q01/q99, mismatched lengths; trailing all-zero padding to the model's width is skipped
+relia check-demos <groot_dataset> --stats-only  # an Isaac-GR00T meta/stats.json + meta/modality.json: the same traps named by slice (state.gripper[5]), slices outside the vector; no image stats expected
 relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'  # known traps, before it runs
 relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report
