@@ -1,6 +1,6 @@
 """check-server: probe a remote policy server before a session, without torch or lerobot.
 
-Two protocols:
+Three protocols:
 - http:// or https://: POST one observation as a JSON object; the reply is a JSON object with
   "actions" (or "action"), a list of numbers or of lists of numbers.
 - ws:// or wss://: OpenPI's WebsocketPolicyServer (openpi-client's WebsocketClientPolicy): on
@@ -28,12 +28,15 @@ import math
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import numpy as np
 
 SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
-TOKEN_ENV = "RELIA_SERVER_TOKEN"  # a GR00T server's --api-token; read from the environment only
+# A protected server's token, read from the environment only (never argv, never printed):
+# GR00T's --api-token, OpenPI's api_key (Authorization: Api-Key), HTTP Authorization: Bearer.
+TOKEN_ENV = "RELIA_SERVER_TOKEN"
 INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 
@@ -98,24 +101,63 @@ def _jsonable(v):
     return v
 
 
+def _token() -> str | None:
+    """RELIA_SERVER_TOKEN, outer whitespace stripped. A control character inside it (a pasted
+    newline) would make the HTTP library raise with the header, token and all, in the message:
+    refused here, without printing it."""
+    token = (os.environ.get(TOKEN_ENV) or "").strip()
+    if any(ord(c) < 32 or ord(c) == 127 for c in token):
+        raise ServerError(f"{TOKEN_ENV} holds a control character (a pasted newline?): fix it")
+    return token or None
+
+
+class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but the Authorization header goes only to the host it was meant for."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        old, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new is not None and (to.netloc, to.scheme) != (old.netloc, old.scheme):
+            new.remove_header("Authorization")  # another host, or https down to http
+        return new
+
+
+def _auth_hint(token: str | None) -> str:
+    """What to do about a server that refused relia's credentials."""
+    if not token:
+        return f" (the server wants a token: set {TOKEN_ENV} to it)"
+    return f" ({TOKEN_ENV} does not match the token the server wants)"
+
+
+def _redact(text: str, token: str | None) -> str:
+    """A server may echo the credentials it got; the token is never printed."""
+    return text.replace(token, "***") if token else text
+
+
 class Http:
+    """POST JSON; RELIA_SERVER_TOKEN, when set, goes as Authorization: Bearer <token>."""
+
     name = "http-json"
     metadata = None
 
     def __init__(self, url: str, timeout: float):
-        self.url, self.timeout = url, timeout
+        self.url, self.timeout, self.token = url, timeout, _token()
 
     def infer(self, obs: dict) -> dict:
         body = json.dumps(_jsonable(obs)).encode()
-        req = urllib.request.Request(
-            self.url, data=body, headers={"Content-Type": "application/json"}, method="POST"
-        )
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            opener = urllib.request.build_opener(_SameHostRedirects)
+            with opener.open(req, timeout=self.timeout) as r:
                 raw = r.read()
-        except urllib.error.HTTPError as exc:
-            detail = exc.read()[:300].decode(errors="replace").strip()
-            raise ServerError(f"the server answered HTTP {exc.code}: {detail}") from None
+        except urllib.error.HTTPError as exc:  # redact first: a cut could split the token
+            body = exc.read()[:4096].decode(errors="replace").strip()
+            detail = _redact(body, self.token)[:300]
+            hint = _auth_hint(self.token) if exc.code in (401, 403) else ""
+            raise ServerError(f"the server answered HTTP {exc.code}: {detail}{hint}") from None
         except TimeoutError:  # socket.timeout is TimeoutError since Python 3.10
             raise ServerError(f"timed out after {self.timeout:g} s") from None
         except urllib.error.URLError as exc:
@@ -185,9 +227,17 @@ class OpenPIWebsocket:
         _, client = mods
         self.timeout = timeout
         self._stack = contextlib.ExitStack()
+        token = _token()  # as openpi-client's api_key: Authorization: Api-Key <token>
+        headers = {"Authorization": f"Api-Key {token}"} if token else None
         try:
             self.ws = self._stack.enter_context(
-                client.connect(url, compression=None, max_size=None, open_timeout=timeout)
+                client.connect(
+                    url,
+                    compression=None,
+                    max_size=None,
+                    open_timeout=timeout,
+                    additional_headers=headers,
+                )
             )
             self.metadata = self._recv("the server's metadata")
         except ServerError:
@@ -197,7 +247,10 @@ class OpenPIWebsocket:
         except OSError as exc:
             raise ServerError(f"could not reach {url}: {exc}") from None
         except Exception as exc:  # websockets' InvalidURI / InvalidHandshake / InvalidStatus
-            raise ServerError(f"could not open a websocket to {url}: {exc}") from None
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            hint = _auth_hint(token) if status in (401, 403) else ""
+            msg = _redact(str(exc), token)
+            raise ServerError(f"could not open a websocket to {url}: {msg}{hint}") from None
 
     def _recv(self, what: str):
         try:
@@ -327,7 +380,7 @@ class GrootZmq:
             raise ServerError(f"a zmq:// server needs pyzmq and msgpack: {INSTALL}")
         _, self.zmq = mods
         self.addr, self.timeout = zmq_address(url), timeout
-        self.token = os.environ.get(TOKEN_ENV) or None
+        self.token = _token()
         self.ctx = self.zmq.Context()
         self.sock = self.ctx.socket(self.zmq.REQ)
         ms = max(1, int(timeout * 1000))
@@ -496,13 +549,24 @@ def run(
             "--no-sensitivity if that is expected"
         )
     return {
-        "url": url, "transport": t.name, "server_metadata": _plain(t.metadata),
+        "url": url, "transport": t.name, "server_metadata": _scrub(_plain(t.metadata)),
         "calls": n, "warmup": warmup, "latency_ms": lat, "deadline_ms": deadline_ms,
         "action_shape": list(shapes[0]) if len(shapes) == 1 else None,
         "distinct_outputs": distinct, "sensitivity_checked": bool(sensitivity and varied),
         "synthetic_probe": obs is None, "verdict": "failed" if problems else "ok",
         "problems": problems,
     }  # fmt: skip
+
+
+def _scrub(v):
+    """Server metadata with the token redacted wherever a server echoed it."""
+    try:
+        token = _token()
+    except ServerError:
+        return v
+    if not token or v is None:
+        return v
+    return json.loads(_redact(json.dumps(v), json.dumps(token)[1:-1]))
 
 
 def _plain(v):
@@ -569,9 +633,14 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
         f"--{prefix}obs FILE with one real observation for this policy"
         if obs is None
         and not str(exc).startswith(("could not reach", "a ws://", "a zmq://", "ping failed"))
+        and TOKEN_ENV not in str(exc)
         else ""
     )
-    return f"{url}: {exc}{hint}"
+    try:
+        token = _token()
+    except ServerError:
+        token = None
+    return _redact(f"{url}: {exc}{hint}", token)
 
 
 def lines(rep: dict, prefix: str = "") -> list[str]:
