@@ -28,6 +28,7 @@ import math
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import numpy as np
@@ -101,7 +102,26 @@ def _jsonable(v):
 
 
 def _token() -> str | None:
-    return os.environ.get(TOKEN_ENV) or None
+    """RELIA_SERVER_TOKEN, outer whitespace stripped. A control character inside it (a pasted
+    newline) would make the HTTP library raise with the header, token and all, in the message:
+    refused here, without printing it."""
+    token = (os.environ.get(TOKEN_ENV) or "").strip()
+    if any(ord(c) < 32 or ord(c) == 127 for c in token):
+        raise ServerError(f"{TOKEN_ENV} holds a control character (a pasted newline?): fix it")
+    return token or None
+
+
+class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but the Authorization header goes only to the host it was meant for."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if (
+            new is not None
+            and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc
+        ):
+            new.remove_header("Authorization")
+        return new
 
 
 def _auth_hint(token: str | None) -> str:
@@ -132,10 +152,12 @@ class Http:
             headers["Authorization"] = f"Bearer {self.token}"
         req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            opener = urllib.request.build_opener(_SameHostRedirects)
+            with opener.open(req, timeout=self.timeout) as r:
                 raw = r.read()
-        except urllib.error.HTTPError as exc:
-            detail = _redact(exc.read()[:300].decode(errors="replace").strip(), self.token)
+        except urllib.error.HTTPError as exc:  # redact first: a cut could split the token
+            body = exc.read()[:4096].decode(errors="replace").strip()
+            detail = _redact(body, self.token)[:300]
             hint = _auth_hint(self.token) if exc.code in (401, 403) else ""
             raise ServerError(f"the server answered HTTP {exc.code}: {detail}{hint}") from None
         except TimeoutError:  # socket.timeout is TimeoutError since Python 3.10
@@ -605,7 +627,11 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
         and TOKEN_ENV not in str(exc)
         else ""
     )
-    return f"{url}: {exc}{hint}"
+    try:
+        token = _token()
+    except ServerError:
+        token = None
+    return _redact(f"{url}: {exc}{hint}", token)
 
 
 def lines(rep: dict, prefix: str = "") -> list[str]:
