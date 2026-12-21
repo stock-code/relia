@@ -2400,8 +2400,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     cs.add_argument(
         "url",
-        help="http(s)://host:port/path (POST a JSON observation, reply with actions) or "
-        "ws(s)://host:port (OpenPI's websocket policy server; needs the [server] extra)",
+        help="http(s)://host:port/path (POST a JSON observation, reply with actions), "
+        "ws(s)://host:port (OpenPI's websocket policy server) or zmq://host:port (Isaac-GR00T's "
+        "policy server); ws and zmq need the [server] extra",
     )
     cs.add_argument("--n", type=int, default=10, help="timed calls (default 10)")
     cs.add_argument("--warmup", type=int, default=2, help="untimed calls first (default 2)")
@@ -2567,8 +2568,9 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument(
         "--server",
         metavar="URL",
-        help="a remote policy server, checked as check-server: http(s):// JSON or ws(s):// "
-        "OpenPI; blocks on a p95 over the deadline, NaN/Inf, changing shape or frozen actions",
+        help="a remote policy server, checked as check-server: http(s):// JSON, ws(s):// OpenPI "
+        "or zmq:// GR00T; blocks on a p95 over the deadline, NaN/Inf, changing shape or "
+        "frozen actions",
     )
     gd.add_argument("--fps", type=float, help="--server: control rate; with --chunk-size")
     gd.add_argument("--chunk-size", type=int, help="--server: actions per chunk the robot plays")
