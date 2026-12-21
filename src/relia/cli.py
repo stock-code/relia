@@ -532,6 +532,11 @@ def cmd_guard(args) -> int:
         return bad(str(exc))
     args.captures = [c for c in caps if c[0]]  # named cameras
     args.capture = caps[0][1] if caps and not args.captures else None
+    if args.min_fps is not None:
+        if not args.min_fps > 0:
+            return bad(f"--min-fps {args.min_fps:g}: give the frames per second the policy needs")
+        if args.capture is None and not args.captures:
+            return bad("--min-fps measures a live camera: add --capture INDEX (or NAME=SOURCE)")
     if args.captures and not (args.save_ref or args.ref):
         return bad("named cameras (--capture NAME=SOURCE) compare with a snapshot: add --ref DIR")
     if args.save_ref:
@@ -539,7 +544,8 @@ def cmd_guard(args) -> int:
 
         if command:
             return bad("--save-ref keeps a snapshot and starts nothing: drop the command")
-        if args.ref or args.ref_image or args.calibration_ref or args.policy or args.eval_cmd:
+        if (args.ref or args.ref_image or args.calibration_ref or args.policy or args.eval_cmd
+                or args.min_fps is not None):  # fmt: skip
             return bad(
                 "--save-ref takes only --calibration and a frame (--live-image or --capture)"
             )
@@ -2462,6 +2468,12 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         help="or grab the live frame from this OpenCV camera index; with --save-ref/--ref, "
         "NAME=SOURCE per camera (repeat: --capture front=0 --capture wrist=1)",
+    )
+    gd.add_argument(
+        "--min-fps",
+        type=float,
+        help="--capture: block when a live camera gives fewer frames per second than this "
+        "(a frozen camera, one picture resent, always blocks)",
     )
     gd.add_argument("--policy", action="append", help="checkpoint, as check-robot (repeatable)")
     gd.add_argument("--camera", action="append", help="--policy: NAME=INDEX[:WxH]")
