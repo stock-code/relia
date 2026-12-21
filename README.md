@@ -166,7 +166,8 @@ stopping early doesn't create false wins. relia never trains or changes your pol
 ## Status
 
 On PyPI as `relia-robotics`. Pre-run checks: `guard` (calibration, camera view, robot
-inputs, eval command), `check-demos --stats-only` and `check-eval`. Judges `lerobot-eval` output
+inputs, eval command), `check-demos --stats-only` (LeRobot, OpenPI and GR00T stats), `check-eval`
+and `check-server` (a remote policy server's latency and outputs). Judges `lerobot-eval` output
 from any benchmark (LIBERO: 2,400 SmolVLA episodes), inspect-robots logs (also as an inspect-robots
 analyzer) and CSVs. Runs ALOHA (ACT, SmolVLA), PushT (Diffusion) and a simulated SO-101 itself.
 Results: [docs/findings.md](https://github.com/stock-code/relia/blob/main/docs/findings.md). Decisions: `docs/adr/`. Head to head with
