@@ -12,7 +12,8 @@ Two protocols:
   "data": {"observation", "options"}}; get_action replies (action dict of arrays, info), an
   error as {"error": ...}. Arrays travel in msgpack_numpy's layout {nd, type, kind, shape, data}
   or as {__ndarray_class__, as_npy}; object arrays would be unpickled, so they are refused
-  unread, as GR00T's own client does. Needs pyzmq and msgpack (the [server] extra).
+  unread, as GR00T's own client does. A server started with --api-token gets the token from
+  RELIA_SERVER_TOKEN on every request. Needs pyzmq and msgpack (the [server] extra).
 
 What breaks a session silently: a round trip slower than the time the robot takes to play one
 action chunk (openpi #1104: the arm stalls between chunks), NaN or Inf actions, an action shape
@@ -24,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import os
 import time
 import urllib.error
 import urllib.request
@@ -31,6 +33,7 @@ import urllib.request
 import numpy as np
 
 SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
+TOKEN_ENV = "RELIA_SERVER_TOKEN"  # a GR00T server's --api-token; read from the environment only
 INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 
@@ -324,6 +327,7 @@ class GrootZmq:
             raise ServerError(f"a zmq:// server needs pyzmq and msgpack: {INSTALL}")
         _, self.zmq = mods
         self.addr, self.timeout = zmq_address(url), timeout
+        self.token = os.environ.get(TOKEN_ENV) or None
         self.ctx = self.zmq.Context()
         self.sock = self.ctx.socket(self.zmq.REQ)
         ms = max(1, int(timeout * 1000))
@@ -354,6 +358,8 @@ class GrootZmq:
             raise
 
     def _call(self, request: dict, what: str):
+        if self.token:  # as GR00T's PolicyClient: every request carries the server's --api-token
+            request = {**request, "api_token": self.token}
         try:
             self.sock.send(groot_packb(request))
             msg = self.sock.recv()
@@ -372,7 +378,14 @@ class GrootZmq:
         except Exception as exc:
             raise ServerError(f"{what} is not msgpack: {exc}") from None
         if isinstance(got, dict) and "error" in got:
-            raise ServerError(f"server error: {str(got['error'])[-400:]}")
+            err = str(got["error"])[-400:]
+            if "unauthorized" in err.lower():
+                err += (
+                    f" (the server was started with --api-token: set {TOKEN_ENV} to it)"
+                    if not self.token
+                    else f" ({TOKEN_ENV} does not match the server's --api-token)"
+                )
+            raise ServerError(f"server error: {err}")
         return got
 
     def infer(self, obs: dict) -> dict:

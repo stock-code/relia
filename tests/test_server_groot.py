@@ -36,7 +36,7 @@ def _decode(obj):
     return obj
 
 
-def _groot_server(get_action, raw=None):
+def _groot_server(get_action, raw=None, token=None):
     """A local GR00T-style PolicyServer: ping, get_modality_config, get_action. get_action(obs,
     i) -> the reply object; raw(i) -> bytes sent as-is instead (for hostile payloads)."""
     ctx = zmq.Context()
@@ -54,7 +54,9 @@ def _groot_server(get_action, raw=None):
                 continue
             req = msgpack.unpackb(msg, object_hook=_decode, raw=False)
             ep = req.get("endpoint", "get_action")
-            if ep == "ping":
+            if token is not None and req.get("api_token") != token:  # as GR00T's _validate_token
+                out = {"error": "Unauthorized: Invalid API token"}
+            elif ep == "ping":
                 out = {"status": "ok", "message": "Server is running"}
             elif ep == "get_modality_config":
                 cfg = {"delta_indices": list(range(16)), "modality_keys": ["single_arm", "gripper"]}
@@ -82,8 +84,8 @@ def _groot_server(get_action, raw=None):
 def groot():
     started = []
 
-    def start(get_action, raw=None):
-        url, stop, t = _groot_server(get_action, raw)
+    def start(get_action, raw=None, token=None):
+        url, stop, t = _groot_server(get_action, raw, token)
         started.append((stop, t))
         return url
 
@@ -180,6 +182,29 @@ def test_an_error_reply_exits_2_and_asks_for_a_real_observation(groot, capsys):
 
     code, got = _run(capsys, groot(picky), "--n", "2")
     assert code == 2 and "server error" in got["error"] and "--obs" in got["error"], got
+
+
+def test_a_token_server_needs_relia_server_token(groot, capsys, tmp_path, monkeypatch):
+    url = groot(_good, token="s3cret")
+    monkeypatch.delenv("RELIA_SERVER_TOKEN", raising=False)
+    code, got = _run(capsys, url, "--obs", _obs(tmp_path), "--n", "2")
+    assert code == 2 and "RELIA_SERVER_TOKEN" in got["error"], got
+    assert "s3cret" not in json.dumps(got)
+
+    monkeypatch.setenv("RELIA_SERVER_TOKEN", "wrong")
+    code, got = _run(capsys, url, "--obs", _obs(tmp_path), "--n", "2")
+    assert code == 2 and "Unauthorized" in got["error"] and "wrong" not in json.dumps(got), got
+
+    monkeypatch.setenv("RELIA_SERVER_TOKEN", "s3cret")
+    code, got = _run(capsys, url, "--obs", _obs(tmp_path), "--n", "3")
+    assert code == 0 and got["verdict"] == "ok", got
+    assert "s3cret" not in json.dumps(got)
+
+
+def test_a_token_is_sent_only_when_set(groot, capsys, tmp_path, monkeypatch):
+    monkeypatch.setenv("RELIA_SERVER_TOKEN", "s3cret")
+    code, got = _run(capsys, groot(_good), "--obs", _obs(tmp_path), "--n", "2")
+    assert code == 0, got  # a server without a token ignores the field, as GR00T's does
 
 
 def test_an_unreachable_groot_server_exits_2(capsys):
