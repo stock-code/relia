@@ -226,3 +226,38 @@ def test_an_echoed_token_in_a_ws_text_frame_is_redacted(capsys, monkeypatch):
     finally:
         srv.shutdown()
     assert code == 2 and "***" in got["error"]
+
+
+def test_a_redirect_from_https_to_http_drops_the_token():
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://gw.example/act", data=b"{}", headers={"Authorization": "Bearer x"}
+    )
+    handler = server_check._SameHostRedirects()
+    new = handler.redirect_request(req, None, 302, "Found", {}, "http://gw.example/act")
+    assert new is not None and not new.has_header("Authorization")
+    same = handler.redirect_request(req, None, 302, "Found", {}, "https://gw.example/other")
+    assert same.has_header("Authorization")
+
+
+def test_server_metadata_that_echoes_the_token_is_redacted(capsys, monkeypatch):
+    sync_server = pytest.importorskip("websockets.sync.server")
+    pytest.importorskip("msgpack")
+
+    def handler(ws):
+        auth = ws.request.headers.get("Authorization")
+        ws.send(server_check.packb({"policy": "stub", "seen_headers": {"authorization": auth}}))
+        for msg in ws:
+            obs = server_check.unpackb(msg)
+            s = float(np.sum(obs["state"]))
+            ws.send(server_check.packb({"actions": np.full((4, 2), s, dtype=np.float32)}))
+
+    srv = sync_server.serve(handler, "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("RELIA_SERVER_TOKEN", TOKEN)
+    try:
+        code, got = _run(capsys, f"ws://127.0.0.1:{srv.socket.getsockname()[1]}", "--n", "2")
+    finally:
+        srv.shutdown()
+    assert code == 0 and got["server_metadata"]["seen_headers"]["authorization"] == "Api-Key ***"

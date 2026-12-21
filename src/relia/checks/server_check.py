@@ -116,11 +116,9 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if (
-            new is not None
-            and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc
-        ):
-            new.remove_header("Authorization")
+        old, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new is not None and (to.netloc, to.scheme) != (old.netloc, old.scheme):
+            new.remove_header("Authorization")  # another host, or https down to http
         return new
 
 
@@ -551,13 +549,24 @@ def run(
             "--no-sensitivity if that is expected"
         )
     return {
-        "url": url, "transport": t.name, "server_metadata": _plain(t.metadata),
+        "url": url, "transport": t.name, "server_metadata": _scrub(_plain(t.metadata)),
         "calls": n, "warmup": warmup, "latency_ms": lat, "deadline_ms": deadline_ms,
         "action_shape": list(shapes[0]) if len(shapes) == 1 else None,
         "distinct_outputs": distinct, "sensitivity_checked": bool(sensitivity and varied),
         "synthetic_probe": obs is None, "verdict": "failed" if problems else "ok",
         "problems": problems,
     }  # fmt: skip
+
+
+def _scrub(v):
+    """Server metadata with the token redacted wherever a server echoed it."""
+    try:
+        token = _token()
+    except ServerError:
+        return v
+    if not token or v is None:
+        return v
+    return json.loads(_redact(json.dumps(v), json.dumps(token)[1:-1]))
 
 
 def _plain(v):
