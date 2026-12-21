@@ -81,6 +81,7 @@ relia guard --ref setup --calibration <calibration.json> --server ws://gpu:8000 
 relia check-server ws://<host>:8000 --fps 15 --chunk-size 10 --obs obs.json   # an OpenPI policy server (needs the [server] extra): p95 round trip within the chunk deadline (chunk_size / fps), actions finite, same shape, different for different inputs
 relia check-server http://<host>:8000/act --deadline-ms 100 --obs obs.json   # any HTTP endpoint that takes a JSON observation and returns {"actions": [...]}
 relia check-server zmq://<host>:5555 --fps 30 --chunk-size 16 --obs obs.json   # an Isaac-GR00T policy server (needs the [server] extra); obs.json in GR00T's nested form {"video": {...}, "state": {...}, "language": {...}}; the action parts are joined on the last axis; arrays that need pickle are refused
+RELIA_SERVER_TOKEN=<token> relia check-server zmq://<host>:5555 --obs obs.json   # a GR00T server started with --api-token: the token comes from the environment, never argv, and is never printed
 relia replay-scripted --robot so101 --port <port> --out runs/scripted-arm  # setup check, no policy
 relia race-real --a <current> --b <candidate> --task "cube into bin" --out runs/cube \
   --robot so101 --port /dev/tty.usbmodem1 --camera front=0 --demos <training dataset>   # real arm: view checked first; you place and mark (--sheet sheet.html: printable grid)
