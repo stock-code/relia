@@ -1549,6 +1549,62 @@ def _print_metadata(found: list[dict] | None) -> None:
         print(f"- {f['text']}")
 
 
+def cmd_check_server(args) -> int:
+    """Probe a remote policy server: latency vs the action-chunk deadline, broken outputs."""
+    import json
+
+    from relia.checks import server_check
+
+    def bad(msg: str) -> int:  # exit 2, never 1: 1 means the server failed a check
+        if args.json:
+            return _json_error(msg)
+        print(f"relia: {msg}", file=sys.stderr)
+        return 2
+
+    if not args.url.startswith(("http://", "https://", "ws://", "wss://")):
+        return bad(f"{args.url}: give an http://, https://, ws:// or wss:// URL")
+    if args.n < 2 or args.warmup < 0:
+        return bad("--n needs at least 2 timed calls (and --warmup 0 or more)")
+    if (args.fps is None) != (args.chunk_size is None):
+        return bad("--fps and --chunk-size go together: the deadline is chunk_size / fps")
+    if args.deadline_ms is not None and args.fps is not None:
+        return bad("give either --deadline-ms or --fps with --chunk-size, not both")
+    for name in ("fps", "chunk_size", "deadline_ms", "timeout"):
+        v = getattr(args, name)
+        if v is not None and v <= 0:
+            return bad(f"--{name.replace('_', '-')} must be above 0")
+    deadline = args.deadline_ms
+    if args.fps is not None:
+        deadline = args.chunk_size / args.fps * 1000
+    obs = None
+    if args.obs:
+        try:
+            obs = json.loads(Path(args.obs).read_text())
+        except (OSError, ValueError) as exc:
+            return bad(f"--obs {args.obs}: could not read a JSON observation: {exc}")
+        if not isinstance(obs, dict):
+            return bad(f"--obs {args.obs}: the observation must be a JSON object")
+    try:
+        rep = server_check.run(
+            args.url, n=args.n, warmup=args.warmup, obs=obs, timeout=args.timeout,
+            deadline_ms=deadline, sensitivity=not args.no_sensitivity,
+        )  # fmt: skip
+    except server_check.ServerError as exc:
+        hint = (
+            "; relia sent its small synthetic observation: pass --obs FILE with one real "
+            "observation for this policy"
+            if obs is None and not str(exc).startswith(("could not reach", "a ws://"))
+            else ""
+        )
+        return bad(f"{args.url}: {exc}{hint}")
+    code = 0 if rep["verdict"] == "ok" else 1
+    if args.json:
+        print(json.dumps({**rep, "exit_code": code}, indent=2))
+        return code
+    print("\n".join(server_check.lines(rep)))
+    return code
+
+
 def cmd_check_demos(args) -> int:
     import contextlib
     import json
@@ -2340,6 +2396,38 @@ def main(argv: list[str] | None = None) -> int:
         "--json", action="store_true", help="print the check as JSON (episode indices included)"
     )
     cd.set_defaults(fn=cmd_check_demos)
+
+    cs = sub.add_parser(
+        "check-server",
+        help="before a session: is a remote policy server fast enough for the action-chunk "
+        "deadline, and are its actions sane?",
+    )
+    cs.add_argument(
+        "url",
+        help="http(s)://host:port/path (POST a JSON observation, reply with actions) or "
+        "ws(s)://host:port (OpenPI's websocket policy server; needs the [server] extra)",
+    )
+    cs.add_argument("--n", type=int, default=10, help="timed calls (default 10)")
+    cs.add_argument("--warmup", type=int, default=2, help="untimed calls first (default 2)")
+    cs.add_argument("--fps", type=float, help="control rate; with --chunk-size sets the deadline")
+    cs.add_argument("--chunk-size", type=int, help="actions per chunk the robot plays")
+    cs.add_argument(
+        "--deadline-ms", type=float, help="round-trip budget in ms (instead of --fps/--chunk-size)"
+    )
+    cs.add_argument(
+        "--obs",
+        metavar="FILE",
+        help="one real observation as JSON (lists become arrays; 0..255 integers in 3+ dims are "
+        "images); without it relia sends a small synthetic one. Each call nudges its numbers",
+    )
+    cs.add_argument("--timeout", type=float, default=10.0, help="seconds per call (default 10)")
+    cs.add_argument(
+        "--no-sensitivity",
+        action="store_true",
+        help="don't fail when every input gets the same actions",
+    )
+    cs.add_argument("--json", action="store_true", help="print the check as JSON")
+    cs.set_defaults(fn=cmd_check_server)
 
     cv = sub.add_parser(
         "check-view", help="before a session: has the camera or light moved since training?"

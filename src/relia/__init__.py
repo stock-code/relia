@@ -13,7 +13,8 @@ except PackageNotFoundError:  # run from a source tree that was never installed
 _MOVED = {
     "core": "stats taxonomy rank store setup axes ui report review gate drift envelope demo "
     "importer check inspect_plugin",
-    "checks": "preflight robot_check calibration view_check camera guard demos dataset_stats",
+    "checks": "preflight robot_check calibration view_check camera guard demos dataset_stats "
+    "server_check",
     "sim": "so101_sim so101_demo fastsim perturb run pose clips scripted",
     "robot": "lerobot_robot migrate",
     "races": "race race_eval real pick verify",
