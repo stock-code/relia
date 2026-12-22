@@ -76,3 +76,15 @@ def test_every_documented_flag_exists(name):
     assert not unknown, f"{name} documents commands relia doesn't have: {unknown}"
     missing = [f"relia {cmd} {flag}" for _, cmd, flag in found if flag not in _flags(cmd)]
     assert not missing, f"{name} documents flags these commands don't have: {missing}"
+
+
+def test_every_command_is_in_the_commands_page():
+    """docs/commands.md says it lists every command: a new one shows up there or fails here."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        main(["--help"])
+    cmds = re.search(r"\{([a-z,-]+)\}", out.getvalue()).group(1).split(",")
+    page = (ROOT / "docs" / "commands.md").read_text()
+    assert len(cmds) > 20
+    missing = [c for c in cmds if not re.search(rf"\brelia {re.escape(c)}(?![\w-])", page)]
+    assert not missing, f"docs/commands.md never shows: {missing}"

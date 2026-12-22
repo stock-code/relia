@@ -1,6 +1,6 @@
 # relia vs the alternatives
 
-*2026-11-14 · Measured on an M1 Pro, lerobot 0.7.0. Raw outputs: `outputs/le_*` (not in git).*
+*2026-11-14, gaps updated 2026-12-22 · Measured on an M1 Pro, lerobot 0.7.0. Raw outputs: `outputs/le_*` (not in git).*
 
 ## Head to head with `lerobot-eval`, same policies, same seeds
 
@@ -67,8 +67,13 @@ relia turns any of them into a decision: better or not, what breaks it, how it f
 to block the merge.
 
 ## Gaps this exposed (honest list)
-- No real-robot mode yet; RoboArena and observability tools are ahead there.
-- LIBERO and LIBERO-Plus need Linux; relia has not run on them yet.
+- Real-robot mode has shipped since: `relia race-real` races two checkpoints on an SO-101 and
+  `relia guard` checks calibration, camera view and a remote policy server before a session
+  ([real-robot.md](real-robot.md)). Not measured yet: a full session's placement accuracy, reset
+  time and drift. RoboArena is still ahead for community-scale real-world ranking.
+- LIBERO: relia now judges real `lerobot-eval` LIBERO output through `relia import` (findings 7
+  and 8 in [findings.md](findings.md)). It still does not drive LIBERO itself, and has not run
+  on LIBERO-Plus.
 - Failure labels exist for three sim tasks only; a new task needs rules.
 - No outside user has run relia yet.
 - Failure labels are checked on one task only (ACT transfer-cube: 16 of 17 confirmed by a person,
