@@ -14,8 +14,33 @@ from relia.races import real
 SRC = Path(__file__).resolve().parents[1] / "src" / "relia"
 
 
-def _is_made_by(node) -> bool:
-    return isinstance(node, ast.Name) and node.id == "made_by"
+def _names(value) -> set[str]:
+    """Variable names an expression hands over as a row's setup: `made_by`, `dict(made_by)`,
+    `made_by or {}`, `made_by | {...}`."""
+    if isinstance(value, ast.Name):
+        return {value.id}
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "dict":
+        return set().union(*(_names(a) for a in value.args))
+    if isinstance(value, ast.BoolOp):
+        return set().union(*(_names(v) for v in value.values))
+    if isinstance(value, ast.BinOp):
+        return _names(value.left) | _names(value.right)
+    return set()
+
+
+def _setup_args(tree):
+    """What each call in a file passes as `setup=`: the names it hands over, and its inline
+    dict literals (`Episode(..., setup={...})`)."""
+    names, inline = {"made_by"}, []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            for kw in n.keywords:
+                if kw.arg == "setup":
+                    names |= _names(kw.value)
+                    inline += [k for d in _top_dicts(kw.value) for k in d.keys]
+                    if isinstance(kw.value, ast.Call):
+                        inline += [k for a in kw.value.args for d in _top_dicts(a) for k in d.keys]
+    return names, inline
 
 
 def _top_dicts(value):
@@ -28,11 +53,21 @@ def _top_dicts(value):
 
 
 def _recorded_keys() -> dict[str, str]:
-    """Keys written into `made_by` anywhere in relia, with the file that writes each: by
-    assignment, `|=`, `made_by[key] = ...`, `made_by.update({...})` or `.setdefault(key, ...)`."""
+    """Keys written into a row's setup anywhere in relia, with the file that writes each: inline
+    in `setup={...}`, or into a variable passed as `setup=` (and `made_by`) by assignment, `|=`,
+    `name[key] = ...`, `name.update({...})` or `.setdefault(key, ...)`."""
     keys: dict[str, str] = {}
     for f in sorted(SRC.rglob("*.py")):
-        for n in ast.walk(ast.parse(f.read_text())):
+        tree = ast.parse(f.read_text())
+        tracked, inline = _setup_args(tree)
+
+        def _is_made_by(node, tracked=tracked) -> bool:
+            return isinstance(node, ast.Name) and node.id in tracked
+
+        for k in inline:
+            if isinstance(k, ast.Constant):
+                keys.setdefault(k.value, f.name)
+        for n in ast.walk(tree):
             found = []
             if isinstance(n, ast.Assign | ast.AugAssign):
                 for target in n.targets if isinstance(n, ast.Assign) else [n.target]:
@@ -61,6 +96,8 @@ def _recorded_keys() -> dict[str, str]:
 def test_the_scan_finds_the_keys_commands_record():
     keys = _recorded_keys()
     assert {"envelope_demos", "view", "robot", "sim_size", "torch", "stress_seed"} <= set(keys)
+    # rows built with an inline `setup={...}` or a local dict not named made_by count too
+    assert keys["eval_id"] == "importer.py" and keys["harness_version"] == "importer.py"
 
 
 def test_every_recorded_setup_key_is_classified():

@@ -213,3 +213,34 @@ def test_aggregate_without_a_success_metric_is_refused_not_read_as_failures(tmp_
     path.write_text(json.dumps(body))
     with pytest.raises(ValueError, match="no success"):
         import_vla_eval(path, "r")
+
+
+def _aggregate_body(tmp_path, name, **changes):
+    body = {"benchmark": "simpler_widowx", "harness_version": "0.10.0", "eval_id": "x",
+            "tasks": [{"task": "put carrot", "episodes": [
+                {"episode_id": 0, "metrics": {"success": True}}]}]}  # fmt: skip
+    body.update(changes)
+    path = tmp_path / name / "simpler_widowx_aggregate.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(body))
+    return import_vla_eval(path, name)[0]
+
+
+def test_two_runs_differ_only_by_eval_id_report_no_setup_change(tmp_path):
+    from relia.core import setup
+
+    a = _aggregate_body(tmp_path, "a", eval_id="eval-1111")
+    b = _aggregate_body(tmp_path, "b", eval_id="eval-2222")
+    assert setup.differences(a, b) == []
+
+
+@pytest.mark.parametrize(
+    "change", [{"harness_version": "0.11.0"}, {"benchmark": "libero_10"}, {"partial": True}]
+)
+def test_a_real_setup_change_between_two_runs_is_still_flagged(tmp_path, change):
+    from relia.core import setup
+
+    a = _aggregate_body(tmp_path, "a", eval_id="eval-1111")
+    b = _aggregate_body(tmp_path, "b", eval_id="eval-2222", **change)
+    (key,) = change
+    assert [d for d in setup.differences(a, b) if d.startswith(key)], setup.differences(a, b)

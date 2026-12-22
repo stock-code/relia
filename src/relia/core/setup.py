@@ -57,7 +57,9 @@ POLICY_KEYS = {"instruction"}  # part of the policy being tested, not of the set
 # resumed session differs by noise; race-real stops on a real change before the arm moves) and
 # the demos each command is checked against (--demos only measures; commands are sent unchanged)
 MEASURED_KEYS = {"view", "envelope_demos"}
-NOT_SETUP = POLICY_KEYS | MEASURED_KEYS
+# names one run, not how it ran: two runs of the same setup always differ here
+RUN_ID_KEYS = {"eval_id"}
+NOT_SETUP = POLICY_KEYS | MEASURED_KEYS | RUN_ID_KEYS
 # what a row was made with that can change how it runs: a change here is flagged by verify,
 # compare and resumed sessions. Every key a command records is in SETUP_KEYS or NOT_SETUP
 # (tests/test_setup_keys.py fails on a new key in neither, so each one is a decision)
@@ -66,6 +68,7 @@ SETUP_KEYS = {
     "robot", "robot_id", "sim_size", "max_s", "fps", "policy_seed", "stress_seed",  # robots
     "source", "inspect_robots_version", "eval_seed", "embodiment", "simulated",  # imported
     "environment_id", "environment_revision", "scorer", "threshold",
+    "benchmark", "harness_version", "partial",  # vla-evaluation-harness
 }  # fmt: skip
 
 
