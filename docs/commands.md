@@ -79,6 +79,8 @@ relia guard --calibration <calibration.json> --calibration-ref <recorded.json> -
 relia guard --save-ref setup --calibration <calibration.json> --capture 0   # after recording: keep both as the baseline
 relia guard --ref setup --calibration <calibration.json> --capture 0 -- <your command>   # each session: compare with it
 relia guard --save-ref setup --capture front=0 --capture wrist=1   # several cameras: name each; --ref then checks every one (view (front), view (wrist))
+relia guard --save-ref setup --server zmq://gpu:5555 --fps 30 --chunk-size 16   # also keep the policy server's contract: protocol, action shape, GR00T action keys, metadata, p95, deadline; an unhealthy server writes nothing
+relia guard --ref setup --server zmq://gpu:5555 -- <your command>   # blocks when the protocol, action shape or action keys changed (a swapped checkpoint); metadata and p95 changes are reported; the saved deadline is reused unless --fps/--chunk-size/--deadline-ms is given
 relia guard --ref setup --capture 0 --min-fps 25 -- <your command>   # also block a camera slower than 25 fps; a frozen camera (5+ identical frames in a row while it settles) always blocks, and --save-ref refuses it
 relia guard --ref setup --calibration <calibration.json> --server ws://gpu:8000 --fps 30 --chunk-size 50 -- <your command>   # also probe the remote policy server as check-server does; a p95 over the chunk deadline, NaN/Inf, a changing shape or frozen actions block the command; unreachable: exit 2
 relia check-server ws://<host>:8000 --fps 15 --chunk-size 10 --obs obs.json   # an OpenPI policy server (needs the [server] extra): p95 round trip within the chunk deadline (chunk_size / fps), actions finite, same shape, different for different inputs

@@ -129,7 +129,7 @@ def test_server_obs_is_sent(serve, capsys, tmp_path):
         (["--server", "http://x", "--fps", "30"], "go together"),
         (["--server", "http://x", "--server-n", "1"], "at least 2"),
         (["--server", "http://x", "--server-obs", "/nonexistent.json"], "--server-obs"),
-        (["--server", "http://x", "--save-ref", "d"], "--save-ref"),
+        (["--server", "http://x", "--save-ref", "d", "--policy", "p"], "--save-ref"),
     ],
 )
 def test_bad_server_arguments_exit_2(capsys, argv, says):

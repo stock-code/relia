@@ -97,8 +97,63 @@ def _server(args) -> dict:
     except sc.ServerError as exc:
         raise ValueError("--server " + sc.failure(args.server, exc, obs, "server-")) from None
     lines = [x for x in sc.lines(rep, "server-") if not x.startswith("Verdict:")]
-    return {"check": "server", "ok": rep["verdict"] == "ok", "lines": lines,
-            **{k: v for k, v in rep.items() if k != "verdict"}}  # fmt: skip
+    entry = {"check": "server", "ok": rep["verdict"] == "ok", "lines": lines,
+             **{k: v for k, v in rep.items() if k != "verdict"}}  # fmt: skip
+    saved = getattr(args, "server_ref", None)
+    if saved:
+        diff = server_diff(saved, server_contract(rep))
+        entry["server_diff"] = diff
+        entry["baseline_p95_ms"] = saved.get("p95_ms")
+        for x in diff:
+            what = "changed since the snapshot" if x["blocking"] else "differs from the snapshot"
+            lines.append(f"{x['field']} {what}: {x['saved']} then, {x['now']} now")
+        if any(x["blocking"] for x in diff):
+            entry["ok"] = False
+            lines.append(
+                "the server is not the one the snapshot recorded: a swapped checkpoint or "
+                "config sends actions the robot was not set up for"
+            )
+        base, now = saved.get("p95_ms"), rep["latency_ms"]["p95"]
+        if base:
+            lines.append(f"p95 {now:.1f} ms now vs {base:.1f} ms in the snapshot"
+                         + (" (slower by more than half)" if now > 1.5 * base else ""))  # fmt: skip
+    return entry
+
+
+# A changed field here means another server (or checkpoint) than the one recorded: block.
+CONTRACT_FIELDS = ("protocol", "action_shape", "action_keys")
+
+
+def server_contract(rep: dict) -> dict:
+    """What a snapshot keeps of a server probe. Metadata is scrubbed of RELIA_SERVER_TOKEN
+    (check-server scrubs it too; done again here since this one is written to disk)."""
+    from relia.checks import server_check as sc
+
+    meta = sc._scrub(rep.get("server_metadata") or {})
+    keys = meta.get("action_keys") if isinstance(meta, dict) else None
+    return {
+        "protocol": rep["transport"], "action_shape": rep["action_shape"],
+        "action_keys": keys, "server_metadata": meta,
+        "p95_ms": rep["latency_ms"]["p95"], "deadline_ms": rep["deadline_ms"],
+    }  # fmt: skip
+
+
+def server_diff(saved: dict, now: dict) -> list[dict]:
+    """Fields that differ: the contract ones block; metadata changes are only reported."""
+    out = [
+        {"field": f, "saved": saved.get(f), "now": now.get(f), "blocking": True}
+        for f in CONTRACT_FIELDS
+        if saved.get(f) != now.get(f)
+    ]
+    a, b = saved.get("server_metadata") or {}, now.get("server_metadata") or {}
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) | set(b)):
+            if k != "action_keys" and a.get(k) != b.get(k):
+                out.append({"field": f"server_metadata.{k}", "saved": a.get(k),
+                            "now": b.get(k), "blocking": False})  # fmt: skip
+    elif a != b:
+        out.append({"field": "server_metadata", "saved": a, "now": b, "blocking": False})
+    return out
 
 
 def _compare(ref, live) -> tuple[bool, list[str]]:
@@ -235,10 +290,12 @@ def save_snapshot(args) -> dict:
     import numpy as np
 
     named = getattr(args, "captures", None) or []
-    if not (args.calibration or args.live_image or args.capture is not None or named):
+    server = getattr(args, "server", None)
+    if not (args.calibration or args.live_image or args.capture is not None or named or server):
         raise ValueError(
-            "--save-ref needs something to keep: --calibration FILE and/or a camera frame "
-            "(--live-image FILE, --capture INDEX, or --capture NAME=SOURCE per camera)"
+            "--save-ref needs something to keep: --calibration FILE, a camera frame "
+            "(--live-image FILE, --capture INDEX, or --capture NAME=SOURCE per camera) and/or "
+            "--server URL"
         )
     out = Path(args.save_ref)
     if (out / SNAPSHOT).exists() and not args.force:
@@ -273,6 +330,16 @@ def save_snapshot(args) -> dict:
             raise ValueError(f"camera {name}: can't read a frame: {exc}") from None
         _refuse_frozen(stream, f"camera {name} ({src})")
         _refuse_blank(frames[name], f"camera {name} ({src})")
+    contract = None
+    if server:  # probed before anything is written: a bad server never becomes the baseline
+        entry = _server(args)
+        if not entry["ok"]:
+            raise ValueError(
+                f"the server at {server} failed its check, so nothing was saved: every later "
+                "session would be compared with it. "
+                + "; ".join(entry.get("problems") or ["see relia check-server"])
+            )
+        contract = server_contract(entry)
     out.mkdir(parents=True, exist_ok=True)
     for name in _SNAPSHOT_FILES:  # --force: nothing of the old snapshot may outlive it
         (out / name).unlink(missing_ok=True)
@@ -300,6 +367,8 @@ def save_snapshot(args) -> dict:
                 files.append(f"ref_{name}.png")
             meta["cameras"][name] = {"source": str(src), "frame_shape": list(img.shape),
                                      "file": f"ref_{name}.npy"}  # fmt: skip
+    if contract is not None:
+        meta["server"] = contract
     (out / SNAPSHOT).write_text(json.dumps(meta, indent=2) + "\n")
     return {"saved": str(out), "files": [*files, SNAPSHOT], "snapshot": meta}
 
@@ -318,7 +387,15 @@ def use_snapshot(args) -> None:
     import json
 
     named = getattr(args, "captures", None) or []
-    cams = json.loads((d / SNAPSHOT).read_text()).get("cameras") or {}
+    snap = json.loads((d / SNAPSHOT).read_text())
+    cams = snap.get("cameras") or {}
+    if getattr(args, "server", None) and snap.get("server"):
+        args.server_ref = snap["server"]
+        overridden = any(getattr(args, f, None) is not None
+                         for f in ("fps", "chunk_size", "deadline_ms"))  # fmt: skip
+        saved_deadline = snap["server"].get("deadline_ms")
+        if not overridden and saved_deadline is not None:
+            args.server_settings = (saved_deadline, args.server_settings[1])
     if named:
         if not cams:
             raise ValueError(
@@ -338,10 +415,10 @@ def use_snapshot(args) -> None:
             f"the snapshot in {d} holds named cameras ({', '.join(sorted(cams))}): pass "
             + " ".join(f"--capture {n}=INDEX" for n in sorted(cams))
         )
-    if not (args.calibration or live or named):
+    if not (args.calibration or live or named or getattr(args, "server", None)):
         raise ValueError(
             "--ref needs something to compare with the snapshot: --calibration FILE (the "
-            "current one) and/or a live frame (--live-image FILE or --capture INDEX)"
+            "current one), a live frame (--live-image FILE or --capture INDEX) and/or --server URL"
         )
     if args.calibration and not args.calibration_ref:
         if not (d / "calibration.json").is_file():
