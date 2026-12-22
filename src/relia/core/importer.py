@@ -223,6 +223,7 @@ def inspect_robots_rows(
                     steps=0,
                     rewards=[],
                     label=None if ok else f"ended: {reason or 'unknown'}",
+                    score=_unit_score(value),
                     params={
                         "score": value,
                         "reset_seed": reset,
@@ -234,6 +235,13 @@ def inspect_robots_rows(
     return rows
 
 
+def _unit_score(v) -> float | None:
+    """A value kept as the row's partial credit when it is a number in [0, 1]; else None."""
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return None
+    return float(v) if 0.0 <= v <= 1.0 else None
+
+
 _TRUE, _FALSE = {"1", "true", "yes"}, {"0", "false", "no"}
 
 
@@ -242,8 +250,9 @@ def import_csv(
 ) -> list[store.Episode]:
     """Rows from a per-episode CSV: a `success` column (1/0, true/false, yes/no), and optionally
     `seed` or `episode` (pairs runs; the row index when absent), `task`, `axis`, `severity`,
-    `label` and `steps`. Headers match in any case. Episodes pair across two files by (task,
-    seed), as everywhere in relia, so two row-aligned files without seeds pair row by row."""
+    `label`, `steps` and `score` (partial credit from 0 to 1). Headers match in any case.
+    Episodes pair across two files by (task, seed), as everywhere in relia, so two row-aligned
+    files without seeds pair row by row."""
     import csv
 
     with Path(path).open(newline="", encoding="utf-8-sig") as f:
@@ -294,6 +303,15 @@ def _csv_rows(path, reader, run, policy, env, default_task) -> list[store.Episod
                 f"severity a number ({exc})"
             ) from None
         success = ok in _TRUE
+        score = None
+        if get("score") is not None:
+            try:
+                score = float(get("score"))
+            except ValueError:
+                score = math.nan
+            if not 0.0 <= score <= 1.0:
+                raise ValueError(f"{path} row {line}: score must be a number from 0 to 1, got "
+                                 f"{get('score')!r}")  # fmt: skip
         task, axis = get("task", default_task), get("axis", "baseline")
         key = (task, seed, axis, severity)
         if key in seen:  # pairs would match arbitrary rows
@@ -315,6 +333,7 @@ def _csv_rows(path, reader, run, policy, env, default_task) -> list[store.Episod
                 steps=steps,
                 rewards=[],
                 label=None if success else get("label"),
+                score=score,
                 setup=dict(made_by),
             )
         )
@@ -513,6 +532,11 @@ def _vla_eval_rows(eps, run, policy, bench, meta, partial) -> list[store.Episode
                 steps=int(e.get("steps") or 0),
                 rewards=[],
                 label=f"error: {reason}" if reason and not ok else None,
+                score=_unit_score(
+                    (e.get("metrics") or {}).get("success")
+                    if isinstance(e.get("metrics"), dict)
+                    else None
+                ),
                 params={"task_idx": e.get("task_idx")},
                 setup=setup,
             )
