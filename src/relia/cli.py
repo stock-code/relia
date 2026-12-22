@@ -636,6 +636,14 @@ def cmd_guard(args) -> int:
     command = list(args.command or [])
     if command[:1] == ["--"]:
         command = command[1:]
+    if args.markdown:
+        if command or args.save_ref:
+            print("relia: guard: --markdown prints the checks when nothing is started or saved: "
+                  "drop the command or --save-ref", file=sys.stderr)  # fmt: skip
+            return 2
+        from relia.core.cards import guard_card
+
+        return _markdown_card(cmd_guard, args, guard_card)
 
     def bad(msg: str) -> int:
         if args.json:
@@ -1137,6 +1145,36 @@ def _missing_extra(name: str) -> str:
     if sys.version_info >= (3, 14):
         msg += "; the simulators need Python 3.12 or 3.13 (lerobot 0.7.0 pins numpy below 2.3)"
     return msg
+
+
+def _markdown_card(cmd, args, render) -> int:
+    """--markdown: run the command as --json, then draw its card from that report (same exit
+    code); bad input stays a plain `relia: ...` error on stderr. The token never gets through."""
+    import contextlib
+    import io
+    import json
+
+    from relia.checks.server_check import _scrub
+
+    if args.json:
+        print("relia: --json and --markdown are separate outputs: pick one", file=sys.stderr)
+        return 2
+    args.json, args.markdown = True, False
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = cmd(args)
+    finally:  # a crash reaches main() as a plain error, not as the --json error object
+        args.json = False
+    try:
+        payload = json.loads(buf.getvalue())
+    except ValueError:
+        raise RuntimeError(f"{args.cmd} printed something other than its report") from None
+    if payload.get("verdict") == "error":
+        print(f"relia: {_scrub(payload['error'])}", file=sys.stderr)
+        return code
+    print(_scrub(render(payload, code)))
+    return code
 
 
 def _json_error(msg: str) -> int:
@@ -1715,6 +1753,11 @@ def cmd_check_server(args) -> int:
     """Probe a remote policy server: latency vs the action-chunk deadline, broken outputs."""
     import json
 
+    if args.markdown:
+        from relia.core.cards import server_card
+
+        return _markdown_card(cmd_check_server, args, server_card)
+
     from relia.checks import server_check
 
     def bad(msg: str) -> int:  # exit 2, never 1: 1 means the server failed a check
@@ -1752,6 +1795,11 @@ def cmd_check_server(args) -> int:
 def cmd_check_demos(args) -> int:
     import contextlib
     import json
+
+    if args.markdown:
+        from relia.core.cards import demos_card
+
+        return _markdown_card(cmd_check_demos, args, demos_card)
 
     def bad_input(msg: str) -> int:  # exit 2, never 1: 1 means contradictory demos
         if args.json:
@@ -2552,6 +2600,11 @@ def main(argv: list[str] | None = None) -> int:
     cd.add_argument(
         "--json", action="store_true", help="print the check as JSON (episode indices included)"
     )
+    cd.add_argument(
+        "--markdown",
+        action="store_true",
+        help="a paste-ready Markdown card (PR, issue, Hub card) instead of text",
+    )
     cd.set_defaults(fn=cmd_check_demos)
 
     cs = sub.add_parser(
@@ -2599,6 +2652,11 @@ def main(argv: list[str] | None = None) -> int:
         "dimension's span (default 0.25)",
     )
     cs.add_argument("--json", action="store_true", help="print the check as JSON")
+    cs.add_argument(
+        "--markdown",
+        action="store_true",
+        help="a paste-ready Markdown card (PR, issue, Hub card) instead of text",
+    )
     cs.set_defaults(fn=cmd_check_server)
 
     cv = sub.add_parser(
@@ -2779,6 +2837,11 @@ def main(argv: list[str] | None = None) -> int:
         help="start the command even if a check fails (--save-ref: replace the snapshot)",
     )
     gd.add_argument("--json", action="store_true", help="verdict as JSON when nothing is started")
+    gd.add_argument(
+        "--markdown",
+        action="store_true",
+        help="a paste-ready Markdown card (PR, issue, Hub card) instead of text",
+    )
     gd.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command to start")
     gd.set_defaults(fn=cmd_guard)
 
