@@ -62,6 +62,16 @@ def cmd_report(args) -> int:
 
     from relia.core.report import load_runs, markdown_card, write_report
 
+    as_json = getattr(args, "json", False)
+
+    def fail(msg: str) -> int:
+        if as_json:
+            return _json_error(msg)
+        print(f"relia: {msg}", file=sys.stderr)
+        return 2
+
+    if as_json and args.markdown:
+        return fail("--json and --markdown are separate outputs: pick one")
     published = {}
     for item in args.published:
         name, _, value = item.partition("=")
@@ -70,22 +80,18 @@ def cmd_report(args) -> int:
         except ValueError:
             rate = -1.0
         if not name or not 0 <= rate <= 1:
-            print(f"relia: --published takes name=rate with a rate from 0 to 1, got {item!r}",
-                  file=sys.stderr)  # fmt: skip
-            return 2
+            return fail(f"--published takes name=rate with a rate from 0 to 1, got {item!r}")
         published[name] = rate
     files = [Path(r) for r in args.runs]
     notes: list[str] = []
     try:
         runs, _ = load_runs(files, args.combine, notes)
     except (OSError, ValueError) as e:
-        print(f"relia: {e}", file=sys.stderr)
-        return 2
+        return fail(str(e))
     for note in notes:
         print(f"note: {note}", file=sys.stderr)
     if not runs:
-        print(f"relia: no rows in {', '.join(map(str, files))}", file=sys.stderr)
-        return 2
+        return fail(f"no rows in {', '.join(map(str, files))}")
     names = Counter((eps[0].run, eps[0].task) for eps in runs.values())
     split = sorted(run for (run, _), n in names.items() if n > 1)
     if split:  # one run's cells in separate files: each would read as its own run
@@ -94,6 +100,22 @@ def cmd_report(args) -> int:
             "add --combine to read them as one",
             file=sys.stderr,
         )
+    if as_json:
+        import json
+
+        from relia.core.report import report_data
+
+        try:
+            data = report_data(files, published=published, combine=args.combine)
+        except (OSError, ValueError) as e:
+            return fail(str(e))
+        text = json.dumps(data, indent=1, sort_keys=True) + "\n"
+        if args.out:
+            Path(args.out).write_text(text)
+            print(f"bundle -> {args.out}", file=sys.stderr)
+        else:
+            print(text, end="")
+        return 0
     if args.markdown:
         card = markdown_card(files, published=published, combine=args.combine)
         if args.out:
@@ -2256,6 +2278,11 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument(
         "--markdown", action="store_true", help="a paste-ready Markdown card instead of HTML"
     )
+    rep.add_argument(
+        "--json", action="store_true",
+        help="the report as one JSON bundle (rates, intervals, breaks, labels, reviews, "
+        "verdicts, input hashes, what was not checked) on stdout, or to --out",
+    )  # fmt: skip
     rep.add_argument(
         "--combine",
         action="store_true",
