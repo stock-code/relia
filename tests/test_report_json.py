@@ -107,3 +107,14 @@ def test_made_up_rows_carry_their_notice(tmp_path, synthetic):
     a, b = write_demo(tmp_path / "demo")
     d = report_data([a, b])
     assert d["notices"] and d["synthetic"] is synthetic
+
+
+def test_review_files_are_hashed_too(tmp_path):
+    f = tmp_path / "r" / "episodes.jsonl"
+    store.append(f, [ep("r", i, ok=False) for i in range(3)])
+    assert report_data([f])["reviews_files"] == []
+    rv = f.parent / "reviews.jsonl"
+    rv.write_text(json.dumps({"axis": "baseline", "severity": 0.0, "seed": 0,
+                              "rule_label": "x", "verdict": "confirm"}) + "\n")  # fmt: skip
+    (got,) = report_data([f])["reviews_files"]
+    assert got == {"path": str(rv), "sha256": hashlib.sha256(rv.read_bytes()).hexdigest()}

@@ -66,7 +66,8 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `setup_differs`. With `--sequential`: the sequential fields plus `metric` and `score_fallback`;
   its betting e-process is anytime-valid. Not with `--by-task` (exit 2).
 - `relia report RUNS... --json` (stdout, or `--out FILE`): `schema_version` (1), `relia_version`,
-  `inputs` (each `path`, `run`, `episode_count`, `sha256`, `hashed`), `synthetic`, `notices`,
+  `inputs` (each `path`, `run`, `episode_count`, `sha256`, `hashed`), `reviews_files` (each
+  `path`, `sha256`: the person verdicts read), `synthetic`, `notices`,
   `runs` (each `run`, `task`, `policy`, `episodes`, `baseline` {`k`, `n`, `rate`, `ci_95`},
   `published` {`rate`, `inside_ci`} or null, `stress` per axis {`breaking_point`, `curve`},
   `failures` {`label_source`, `not_labelled`, label counts per condition}, `reviews`

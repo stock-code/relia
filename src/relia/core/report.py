@@ -1264,6 +1264,17 @@ def report_data(
     runs, dirs = load_runs(files, combine)
     if not runs:
         raise ValueError("no episodes in the given runs")
+    import hashlib
+
+    from relia.core.review import REVIEWS
+
+    review_files = []  # person verdicts change the bundle, so they are inputs too
+    for d in dict.fromkeys(d for ds in dirs.values() for d in ds):
+        rv = d / REVIEWS
+        if rv.is_file():
+            review_files.append(
+                {"path": str(rv), "sha256": hashlib.sha256(rv.read_bytes()).hexdigest()}
+            )
     cells_of = {f: cells(eps) for f, eps in runs.items()}
     out_runs = []
     for f, eps in runs.items():
@@ -1346,6 +1357,7 @@ def report_data(
         "schema_version": SCHEMA_VERSION,
         "relia_version": __version__,
         "inputs": inputs,
+        "reviews_files": review_files,
         "synthetic": any(is_synthetic(eps) for eps in runs.values()),
         "notices": notices(runs.values()),
         "runs": out_runs,
