@@ -59,6 +59,12 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `severity`, `pairs_used`, `pairs_total`, `stopped_at` (null if undecided), `e_value`,
   `verdict`, `sentence`, `repeat_note` (when pairs replay starting states, else null),
   `notices`, `setup_differs`. `--by-task` and `--sequential` don't combine (exit 2).
+- `relia compare A B --metric score --json` (partial credit: each row's `score` in [0, 1], success
+  as 1/0 where none was recorded): `metric` (`score`), `mean_a`, `mean_b`, `diff`, `diff_ci`
+  (Student t, an approximation from about 30 pairs), `verdict`, `episodes_needed`, `sentence`,
+  `pairing`, `score_fallback` (`a`, `b`: rows that recorded no score), `notices`,
+  `setup_differs`. With `--sequential`: the sequential fields plus `metric` and `score_fallback`;
+  its betting e-process is anytime-valid. Not with `--by-task` (exit 2).
 - `relia gate MAIN CANDIDATE --json`: `verdict` (`pass`, `fail`, `error`), `exit_code`,
   `cells` (one per shared axis and severity: `cell`, `n_main`, `n_candidate`, `k_main`,
   `k_candidate`, `rate_main`, `rate_candidate`, `diff_ci`, `verdict` = `regression`, `better`,

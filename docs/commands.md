@@ -35,6 +35,7 @@ relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --
 ```bash
 relia demo --out runs/demo   # no data yet: two synthetic runs, their compare and gate verdict and a report in seconds (no GPU, no torch)
 relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says if paired; --shared pairs on the seeds both share
+relia compare runs/a runs/b --metric score   # partial credit: mean score in [0, 1] per row (a CSV score column, an inspect-robots progress scorer); rows without one count success as 1/0, and it says how many; --sequential works on scores too
 relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit 1 on a clear regression
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
 relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also evaluation outputs (relia rank ckpt20k/ ckpt40k/ ckpt60k/) or one scores CSV (--policy-col, --score-col)

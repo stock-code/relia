@@ -154,6 +154,68 @@ def _print_json(obj: dict) -> int:
     return 0
 
 
+def _compare_scores(a, b, args, min_share, notes) -> int:
+    """compare --metric score: mean partial credit in [0, 1] (store.score), the interval of the
+    mean difference, or with --sequential the betting e-process on paired scores."""
+    from relia.core import store
+    from relia.core.report import paired_outcomes, paired_starts, repeat_note, seed_order_pairs
+    from relia.core.setup import differences
+    from relia.core.stats import compare_scores, sequential_paired_scores
+
+    key = store.cell_key(args.axis, args.severity)
+    names = (a[0].run, b[0].run)
+    ca, cb = [e for e in a if e.cell == key], [e for e in b if e.cell == key]
+    fallback = {"a": sum(e.score is None for e in ca), "b": sum(e.score is None for e in cb)}
+    said = [
+        f"{n} of {run}'s rows record no score: they count as 1 for a success and 0 for a "
+        "failure, as with --metric success"
+        for run, n in ((names[0], fallback["a"]), (names[1], fallback["b"]))
+        if n
+    ]
+    if args.sequential:
+        sa, sb, total = seed_order_pairs(ca, cb, store.score)
+        if not sa:
+            msg = "--sequential needs runs that share seeds in this cell"
+            return _json_error(msg) if args.json else _input_error(msg)
+        v = sequential_paired_scores(sa, sb, names=names)
+        note = repeat_note(len(sa), total) if len(sa) < total else None
+        if args.json:
+            return _print_json({
+                "run_a": names[0], "run_b": names[1], "mode": "sequential", "metric": "score",
+                "axis": args.axis, "severity": args.severity, "pairs_used": len(sa),
+                "pairs_total": total, "stopped_at": v.stopped_at, "e_value": v.e_value,
+                "verdict": v.decision, "sentence": v.sentence, "repeat_note": note,
+                "score_fallback": fallback, "notices": notes, "setup_differs": differences(a, b),
+            })  # fmt: skip
+        print(v.sentence)
+        for line in [note, *said]:
+            if line:
+                print(line)
+        if diff := differences(a, b):
+            print("Setup differs: " + "; ".join(diff))
+        return 0
+    oa, ob, paired = paired_outcomes(a, b, args.axis, args.severity, min_share, store.score)
+    clusters = paired_starts(a, b, args.axis, args.severity, min_share) if paired else None
+    v = compare_scores(oa, ob, paired=paired, names=names, clusters=clusters)
+    pairing = _pairing_note(a, b, args.axis, args.severity, paired, len(oa), clusters)
+    if args.json:
+        return _print_json({
+            "run_a": names[0], "run_b": names[1], "metric": "score", "axis": args.axis,
+            "severity": args.severity, "paired": paired, "n_a": len(oa), "n_b": len(ob),
+            "mean_a": sum(oa) / len(oa), "mean_b": sum(ob) / len(ob), "diff": v.diff,
+            "diff_ci": list(v.diff_ci), "verdict": v.decision,
+            "episodes_needed": v.more_trials, "sentence": v.sentence, "pairing": pairing,
+            "score_fallback": fallback, "notices": notes, "setup_differs": differences(a, b),
+        })  # fmt: skip
+    print(v.sentence)
+    print(pairing)
+    for line in said:
+        print(line)
+    if diff := differences(a, b):
+        print("Setup differs: " + "; ".join(diff))
+    return 0
+
+
 def _compare_json(a, b, args, oa, ob, paired, clusters, v, notes) -> int:
     """compare --json: the verdict and the numbers behind it, as the text prints them."""
     import json
@@ -236,6 +298,9 @@ def cmd_compare(args) -> int:
     if args.by_task and args.sequential:
         msg = "--by-task and --sequential are separate views: pick one"
         return _json_error(msg) if args.json else _input_error(msg)
+    if args.by_task and args.metric == "score":
+        msg = "--by-task compares success only: drop --metric score"
+        return _json_error(msg) if args.json else _input_error(msg)
     try:
         a, b = _load_pair(Path(args.a), Path(args.b))
     except (OSError, ValueError) as e:
@@ -294,6 +359,8 @@ def cmd_compare(args) -> int:
         print("\n".join(msg))
         return 2
     min_share = 0.0 if args.shared else 0.8
+    if args.metric == "score":
+        return _compare_scores(a, b, args, min_share, notes)
     oa, ob, paired = paired_outcomes(a, b, args.axis, args.severity, min_share)
     clusters = paired_starts(a, b, args.axis, args.severity, min_share) if paired else None
     names = (a[0].run, b[0].run)
@@ -2193,6 +2260,11 @@ def main(argv: list[str] | None = None) -> int:
         help="anytime-valid test in seed order: where it would have stopped",
     )  # fmt: skip
     c.add_argument("--by-task", action="store_true", help="a paired verdict per task of a suite")
+    c.add_argument(
+        "--metric", choices=("success", "score"), default="success",
+        help="score: compare mean partial credit in [0, 1] (each row's score; success as 1/0 "
+        "where none was recorded), with --sequential too",
+    )  # fmt: skip
     c.add_argument(
         "--shared", action="store_true", help="pair on the seeds both runs share, however few"
     )

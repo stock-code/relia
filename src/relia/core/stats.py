@@ -290,3 +290,177 @@ def sequential_paired(
         "running; the test stays valid however often it is checked."
     )
     return Sequential("can't tell yet", None, e, sentence)
+
+
+# ---- partial credit: scores in [0, 1] ------------------------------------------------------
+
+
+# Student t's 97.5% quantile for 1 to 30 degrees of freedom (the standard table)
+_T975 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179,
+         2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064,
+         2.060, 2.056, 2.052, 2.048, 2.045, 2.042)  # fmt: skip
+
+
+def _t975(df: float) -> float:
+    """Student t's 97.5% quantile: the table up to 30 degrees of freedom (rounded down, so the
+    interval errs wide), then Cornish-Fisher in 1/df (within 0.1% from there)."""
+    if not math.isfinite(df):
+        return Z95
+    if df < 1:
+        return math.inf
+    if df <= 30:
+        return _T975[int(df) - 1]
+    z = Z95
+    g1 = (z**3 + z) / 4
+    g2 = (5 * z**5 + 16 * z**3 + 3 * z) / 96
+    g3 = (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / 384
+    return z + g1 / df + g2 / df**2 + g3 / df**3
+
+
+def _mean_ci(d: list[float], clusters: list | None = None) -> tuple[float, float, float]:
+    """(mean, half-width of its 95% t interval, the per-episode sd behind it). With repeated
+    clusters the standard error comes from the cluster sums (episodes from one starting state
+    are not independent)."""
+    n = len(d)
+    m = sum(d) / n
+    sd = math.sqrt(sum((x - m) ** 2 for x in d) / (n - 1)) if n > 1 else 0.0
+    se, df = sd / math.sqrt(n), n - 1
+    if clusters is not None and repeats(clusters):
+        sums: dict = {}
+        for x, c in zip(d, clusters, strict=True):
+            sums[c] = sums.get(c, 0.0) + (x - m)
+        g = len(sums)
+        se = math.sqrt(g / (g - 1) * sum(v * v for v in sums.values())) / n if g > 1 else math.inf
+        df = g - 1
+    return m, _t975(df) * se, sd
+
+
+def _score_need(gap: float, sd: float, power_z: float = 0.8416) -> int | None:
+    """Episodes per policy for a t test to see a gap this size with 80% power."""
+    if gap == 0 or sd == 0:
+        return None
+    return math.ceil(((Z95 + power_z) * sd / abs(gap)) ** 2)
+
+
+def compare_scores(
+    a: list[float], b: list[float], paired: bool, names: tuple[str, str] = ("A", "B"),
+    margin: float = 0.05, clusters: list | None = None,
+) -> Verdict:  # fmt: skip
+    """Compare two policies' mean scores in [0, 1] (partial credit). The same four answers as
+    `compare`: "better" when the 95% interval of the mean difference excludes zero, "no
+    meaningful difference" when it sits within +-margin. The interval is Student's t on the
+    paired differences (Welch's when unpaired), cluster-robust when starting states repeat: an
+    approximation that is good from about 30 episodes; use the sequential test for an exact
+    anytime-valid answer."""
+    na, nb = len(a), len(b)
+    if not na or not nb:
+        raise ValueError("compare needs scores for both policies")
+    ma, mb = sum(a) / na, sum(b) / nb
+    if (min(na, nb) if not paired else na) < 2:  # one episode has no spread to measure
+        d = mb - ma
+        sentence = (
+            f"Can't tell yet: mean score {names[0]} {ma:.2f} vs {names[1]} {mb:.2f} from "
+            f"{min(na, nb)} episode{'s' if min(na, nb) != 1 else ''}; at least 2 per policy are "
+            "needed for an interval."
+        )
+        return Verdict("can't tell yet", d, (-1.0, 1.0), None, None, sentence)
+    if paired:
+        if na != nb:
+            raise ValueError("paired comparison needs equal episode counts")
+        d, half, sd = _mean_ci([y - x for x, y in zip(a, b, strict=True)], clusters)
+        need = _score_need(d, sd)
+    else:
+        d = mb - ma
+        va = sum((x - ma) ** 2 for x in a) / max(na - 1, 1)
+        vb = sum((x - mb) ** 2 for x in b) / max(nb - 1, 1)
+        se2 = va / na + vb / nb
+        den = (va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1)
+        df = se2**2 / den if den else math.inf  # no spread at all: the gap is exact
+        half = _t975(df) * math.sqrt(se2)
+        need = _score_need(d, math.sqrt(va + vb))
+    lo, hi = max(-1.0, d - half), min(1.0, d + half)
+    an, bn = names
+    pts = f"{abs(d) * 100:.0f} points of mean score"
+    ci = f"95% interval {signed_points(lo)} to {signed_points(hi)} points"
+    if lo > 0:
+        return Verdict("B better", d, (lo, hi), None, None,
+                       f"{bn} is better than {an} by {pts} ({ci}).")  # fmt: skip
+    if hi < 0:
+        lead = f"95% interval {signed_points(-hi)} to {signed_points(-lo)} points"
+        return Verdict("A better", d, (lo, hi), None, None,
+                       f"{an} is better than {bn} by {pts} ({lead}).")  # fmt: skip
+    if -margin <= lo and hi <= margin:
+        return Verdict("no meaningful difference", d, (lo, hi), None, None,
+                       f"No difference in mean score larger than {margin * 100:.0f} points "
+                       f"({ci}).")  # fmt: skip
+    more = None if need is None else max(0, need - min(na, nb))
+    if d < 0:
+        ci = f"95% interval {signed_points(-hi)} to {signed_points(-lo)} points"
+    lead = f"{bn if d > 0 else an} leads by {pts}" if d else "no gap"
+    tail = (
+        f"if that gap is real, about {more} more episodes per policy would settle it"
+        if more
+        else "the observed gap is too small to settle with a practical number of episodes"
+    )
+    sentence = f"Can't tell yet: mean score {an} {ma:.2f} vs {bn} {mb:.2f}; {lead} ({ci}); {tail}."
+    return Verdict("can't tell yet", d, (lo, hi), None, more, sentence)
+
+
+BET_CAP = 0.5  # the largest stake per pair; with |d| <= 1 the wealth never reaches 0
+
+
+def e_process_scores(d: list[float]) -> list[float]:
+    """Wealth of a bettor against "mean difference 0" on paired differences d in [-1, 1], after
+    each pair: prod(1 + lambda_i * d_i), the stake lambda_i set from the pairs before i only
+    (GRAPA, after Waudby-Smith and Ramdas, 2024), capped at 0.5 either way. Under no difference
+    it is a nonnegative martingale, so by Ville's inequality it ever reaches 1/alpha with
+    probability at most alpha: it can be checked after every pair."""
+    out, log_w, s, ss = [], 0.0, 0.0, 0.0
+    for i, x in enumerate(d):
+        mu = s / (i + 1)  # shrunk toward 0 by one prior pair
+        var = (0.25 + ss) / (i + 1)
+        lam = max(-BET_CAP, min(BET_CAP, mu / (var + mu * mu)))
+        log_w += math.log1p(lam * x)
+        out.append(math.exp(log_w))
+        s += x
+        ss += (x - mu) ** 2
+    return out
+
+
+def sequential_paired_scores(
+    a: list[float], b: list[float], alpha: float = 0.05, check_every: int = 10,
+    names: tuple[str, str] = ("A", "B"), unit: str = "seeds",
+) -> Sequential:  # fmt: skip
+    """`sequential_paired` on partial credit: paired scores in [0, 1], in seed order, checked
+    every `check_every` pairs and at the end; stop when the betting e-process passes 1/alpha.
+    Uses every pair's difference in progress, not only the pairs where one policy alone
+    succeeded, so it decides sooner when progress differs (N-SCORE, Snyder et al., RSS 2026)."""
+    if len(a) != len(b):
+        raise ValueError("paired comparison needs equal episode counts")
+    d = [y - x for x, y in zip(a, b, strict=True)]
+    wealth = e_process_scores(d)
+    an, bn = names
+    every = "after every pair" if check_every == 1 else f"every {check_every} episodes"
+    e = 1.0
+    for i in range(1, len(d) + 1):
+        if i % check_every and i != len(d):
+            continue
+        e = wealth[i - 1]
+        gap = sum(d[:i]) / i
+        if e >= 1 / alpha and gap != 0:
+            win, lose = (bn, an) if gap > 0 else (an, bn)
+            mw = sum(b[:i]) / i if win == bn else sum(a[:i]) / i
+            ml = sum(a[:i]) / i if win == bn else sum(b[:i]) / i
+            sentence = (
+                f"{win} is better than {lose} after {i} paired episodes: mean score {mw:.2f} vs "
+                f"{ml:.2f} on the same {unit} (evidence {e:.0f} vs the {1 / alpha:.0f} needed; "
+                f"checked {every}, valid under peeking)."
+            )
+            return Sequential("B better" if win == bn else "A better", i, e, sentence)
+    n = len(d)
+    sentence = (
+        f"Can't tell yet after {n} paired episodes: mean score {an} {sum(a) / n:.2f}, {bn} "
+        f"{sum(b) / n:.2f} (evidence {e:.1f} vs the {1 / alpha:.0f} needed). Keep running; the "
+        "test stays valid however often it is checked."
+    )
+    return Sequential("can't tell yet", None, e, sentence)

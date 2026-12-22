@@ -34,6 +34,8 @@ class Episode:
     contact_hold: int | None = None  # longest run of steps any robot part touched the object
     moved_mm: float | None = None  # furthest the object moved across the table
     setup: dict = field(default_factory=dict)  # code, versions, device, batch (relia.core.setup)
+    # partial credit in [0, 1] (stage progress, a scorer's value); None: only success was recorded
+    score: float | None = None
 
     @property
     def cell(self) -> tuple[str, float]:
@@ -52,12 +54,20 @@ class Episode:
         return self.label or UNLABELLED
 
 
+def _row(e: Episode) -> str:
+    """One JSON line; `score` only when recorded, so older relia versions still read the rows."""
+    d = asdict(e)
+    if d.get("score") is None:
+        d.pop("score", None)
+    return json.dumps(d)
+
+
 def append(path: Path, episodes: Iterable[Episode]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     n = 0
     with path.open("a") as f:
         for e in episodes:
-            f.write(json.dumps(asdict(e)) + "\n")
+            f.write(_row(e) + "\n")
             n += 1
     return n
 
@@ -67,12 +77,24 @@ def write(path: Path, episodes: Iterable[Episode]) -> None:
     tmp = path.with_suffix(".jsonl.tmp")
     with tmp.open("w") as f:
         for e in episodes:
-            f.write(json.dumps(asdict(e)) + "\n")
+            f.write(_row(e) + "\n")
     tmp.replace(path)
 
 
 class BadRows(ValueError):
     """A rows file relia can't read: the message names the file and line."""
+
+
+def score(e: Episode) -> float:
+    """The row's partial credit in [0, 1]; success as 1 or 0 when it recorded no score."""
+    return float(e.score) if e.score is not None else (1.0 if e.success else 0.0)
+
+
+def _check_score(v) -> None:
+    if v is None:
+        return
+    if isinstance(v, bool) or not isinstance(v, int | float) or not 0.0 <= v <= 1.0:
+        raise ValueError(f"score must be a number from 0 to 1, got {v!r}")
 
 
 def read(path: Path) -> list[Episode]:
@@ -88,6 +110,7 @@ def read(path: Path) -> list[Episode]:
                 row = json.loads(line)
                 if not isinstance(row, dict):
                     raise TypeError(f"a row is a JSON object, not {type(row).__name__}")
+                _check_score(row.get("score"))
                 out.append(Episode(**row))
             except (ValueError, TypeError) as e:  # bad JSON, or not relia's row shape
                 raise BadRows(f"{path}:{i}: not a relia row ({e})") from None

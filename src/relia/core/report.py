@@ -97,21 +97,25 @@ def paired_outcomes(
     axis: str,
     severity: float,
     min_share: float = 0.8,
-) -> tuple[list[bool], list[bool], bool]:
-    """Outcomes of the same cell for two runs, paired by seed when both ran the same seeds."""
+    value=None,
+) -> tuple[list, list, bool]:
+    """Outcomes of the same cell for two runs, paired by seed when both ran the same seeds.
+    VALUE picks what each row contributes (default its success; store.score for partial credit)."""
     key = store.cell_key(axis, severity)
-    return pair([e for e in a if e.cell == key], [e for e in b if e.cell == key], min_share)
+    cell_a, cell_b = [e for e in a if e.cell == key], [e for e in b if e.cell == key]
+    return pair(cell_a, cell_b, min_share, value)
 
 
 def pair(
-    a: list[store.Episode], b: list[store.Episode], min_share: float = 0.8
-) -> tuple[list[bool], list[bool], bool]:
+    a: list[store.Episode], b: list[store.Episode], min_share: float = 0.8, value=None
+) -> tuple[list, list, bool]:
     """Outcomes of one cell's episodes from two runs, paired by slot (task, seed, placement) when those match.
 
     Paired when the shared slots are at least `min_share` of the larger run (0: any overlap).
     The task is in the key because a suite (LIBERO) runs every task on the same seeds."""
-    ca = {e.slot: e.success for e in a}
-    cb = {e.slot: e.success for e in b}
+    value = value or (lambda e: e.success)
+    ca = {e.slot: value(e) for e in a}
+    cb = {e.slot: value(e) for e in b}
     shared = sorted(set(ca) & set(cb))
     if shared and len(shared) >= min_share * max(len(ca), len(cb)):
         return [ca[s] for s in shared], [cb[s] for s in shared], True
@@ -157,17 +161,18 @@ def distinct_prefix(eps: list[store.Episode]) -> int:
 
 
 def seed_order_pairs(
-    a: list[store.Episode], b: list[store.Episode]
-) -> tuple[list[bool], list[bool], int]:
+    a: list[store.Episode], b: list[store.Episode], value=None
+) -> tuple[list, list, int]:
     """Outcomes both runs share, seed by seed and each seed across every task: the order a live
     race adds them, so a sequential test replayed on stored rows replays that race. Stops at the
     first pair that replays a starting state (the test needs independent pairs); the third value
     is how many pairs there were in all."""
+    value = value or (lambda e: e.success)
     ca = {e.slot: e for e in a}
-    cb = {e.slot: e.success for e in b}
+    cb = {e.slot: value(e) for e in b}
     shared = sorted(set(ca) & set(cb), key=lambda k: (k[1], k[0]))
     k = distinct_prefix([ca[s] for s in shared])
-    return [ca[s].success for s in shared[:k]], [cb[s] for s in shared[:k]], len(shared)
+    return [value(ca[s]) for s in shared[:k]], [cb[s] for s in shared[:k]], len(shared)
 
 
 def _html_code(text: str) -> str:
