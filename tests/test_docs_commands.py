@@ -80,10 +80,11 @@ def test_every_documented_flag_exists(name):
 
 def test_every_command_is_in_the_commands_page():
     """docs/commands.md says it lists every command: a new one shows up there or fails here."""
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
-        main(["--help"])
-    cmds = re.search(r"\{([a-z,-]+)\}", out.getvalue()).group(1).split(",")
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.suppress(SystemExit):
+        main(["zz-not-a-command"])  # argparse's "invalid choice" message lists every command
+    listed = re.search(r"choose from (.*)\)", err.getvalue()).group(1)
+    cmds = [c.strip(" '") for c in listed.split(",")]
     page = (ROOT / "docs" / "commands.md").read_text()
     assert len(cmds) > 20
     missing = [c for c in cmds if not re.search(rf"\brelia {re.escape(c)}(?![\w-])", page)]

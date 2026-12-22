@@ -13,11 +13,17 @@ from relia.cli import main
 SKILL = (Path(__file__).resolve().parents[1] / "skills" / "relia" / "SKILL.md").read_text()
 
 
+def _registered() -> list[str]:
+    """Every subcommand argparse knows, from its "invalid choice" message (the help groups them)."""
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.suppress(SystemExit):
+        main(["zz-not-a-command"])
+    listed = re.search(r"choose from (.*)\)", err.getvalue()).group(1)
+    return [c.strip(" '") for c in listed.split(",")]
+
+
 def _commands() -> list[str]:
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
-        main(["--help"])
-    return re.search(r"\{([a-z,-]+)\}", out.getvalue()).group(1).split(",")
+    return _registered()
 
 
 def test_every_command_is_in_the_skill():

@@ -49,7 +49,7 @@ def test_a_folder_imports_nothing_above_it(folder, forbidden):
 
 
 def test_every_module_lives_in_a_folder():
-    loose = {p.name for p in SRC.glob("*.py")} - {"__init__.py", "cli.py"}
+    loose = {p.name for p in SRC.glob("*.py")} - {"__init__.py", "__main__.py", "cli.py"}
     assert not loose, f"put {sorted(loose)} in one of {FOLDERS} (and add it to relia._MOVED)"
 
 
