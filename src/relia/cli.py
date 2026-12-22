@@ -589,7 +589,9 @@ def cmd_guard(args) -> int:
 
     server_opts = [f for f, v in (("--fps", args.fps), ("--chunk-size", args.chunk_size),
                                   ("--deadline-ms", args.deadline_ms),
-                                  ("--server-obs", args.server_obs)) if v is not None]  # fmt: skip
+                                  ("--server-obs", args.server_obs),
+                                  ("--server-stats", args.server_stats))
+                   if v is not None]  # fmt: skip
     if args.server:
         from relia.checks import server_check
 
@@ -598,6 +600,9 @@ def cmd_guard(args) -> int:
                 args.server, args.server_n, 0, args.fps, args.chunk_size, args.deadline_ms,
                 args.server_timeout, args.server_obs, prefix="server-",
             )  # fmt: skip
+            args.server_bounds = (
+                _stats_bounds(args.server_stats, "--server-stats") if args.server_stats else None
+            )
         except ValueError as exc:
             msg = str(exc)
             return bad(msg if msg.startswith("--") else f"--server {msg}")
@@ -1634,6 +1639,16 @@ def _print_metadata(found: list[dict] | None) -> None:
         print(f"- {f['text']}")
 
 
+def _stats_bounds(path: str, flag: str) -> dict:
+    """The training action range from a stats file or dataset; ValueError (exit 2) if unusable."""
+    from relia.checks.dataset_stats import action_bounds
+
+    try:
+        return action_bounds(path)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"{flag} {path}: no usable action stats: {exc}") from None
+
+
 def cmd_check_server(args) -> int:
     """Probe a remote policy server: latency vs the action-chunk deadline, broken outputs."""
     import json
@@ -1651,12 +1666,16 @@ def cmd_check_server(args) -> int:
             args.url, args.n, args.warmup, args.fps, args.chunk_size, args.deadline_ms,
             args.timeout, args.obs,
         )  # fmt: skip
+        bounds = _stats_bounds(args.stats, "--stats") if args.stats else None
+        if args.stats_margin < 0:
+            raise ValueError("--stats-margin must be 0 or more")
     except ValueError as exc:
         return bad(str(exc))
     try:
         rep = server_check.run(
             args.url, n=args.n, warmup=args.warmup, obs=obs, timeout=args.timeout,
-            deadline_ms=deadline, sensitivity=not args.no_sensitivity,
+            deadline_ms=deadline, sensitivity=not args.no_sensitivity, bounds=bounds,
+            margin=args.stats_margin,
         )  # fmt: skip
     except server_check.ServerError as exc:
         return bad(server_check.failure(args.url, exc, obs))
@@ -2495,6 +2514,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="don't fail when every input gets the same actions",
     )
+    cs.add_argument(
+        "--stats",
+        metavar="PATH",
+        help="the training data's action stats: a LeRobot dataset (folder or owner/name), an "
+        "OpenPI norm_stats.json or a GR00T dataset (stats.json + modality.json); fails when "
+        "the action width differs or actions fall far outside the training range",
+    )
+    cs.add_argument(
+        "--stats-margin",
+        type=float,
+        default=0.25,
+        help="--stats: how far past the training range still passes, as a share of each "
+        "dimension's span (default 0.25)",
+    )
     cs.add_argument("--json", action="store_true", help="print the check as JSON")
     cs.set_defaults(fn=cmd_check_server)
 
@@ -2648,6 +2681,12 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--chunk-size", type=int, help="--server: actions per chunk the robot plays")
     gd.add_argument("--deadline-ms", type=float, help="--server: round-trip budget in ms")
     gd.add_argument("--server-obs", metavar="FILE", help="--server: one real observation as JSON")
+    gd.add_argument(
+        "--server-stats",
+        metavar="PATH",
+        help="--server: the training data's action stats, as check-server --stats; blocks on a "
+        "different action width or actions far outside the training range",
+    )
     gd.add_argument("--server-n", type=int, default=10, help="--server: timed calls (default 10)")
     gd.add_argument(
         "--server-timeout", type=float, default=10.0, help="--server: seconds per call (default 10)"

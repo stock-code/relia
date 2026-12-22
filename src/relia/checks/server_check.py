@@ -37,6 +37,8 @@ SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
 # A protected server's token, read from the environment only (never argv, never printed):
 # GR00T's --api-token, OpenPI's api_key (Authorization: Api-Key), HTTP Authorization: Bearer.
 TOKEN_ENV = "RELIA_SERVER_TOKEN"
+SPAN_FLOOR = 0.05  # a constant dimension's span: this share of the widest one
+STATS_MARGIN = 0.25  # how far past the training range, as a share of its span, still passes
 INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 
@@ -508,6 +510,8 @@ def run(
     deadline_ms: float | None = None,
     sensitivity: bool = True,
     transport=None,
+    bounds: dict | None = None,
+    margin: float = STATS_MARGIN,
 ) -> dict:
     """Probe the server: warmup calls not timed, then n timed calls with distinct inputs.
     Raises ServerError when it can't be probed; otherwise returns the report (verdict ok or
@@ -548,14 +552,91 @@ def run(
             "reading its input (a frozen or placeholder server, or inputs it ignores). Use "
             "--no-sensitivity if that is expected"
         )
+    if bounds and bounds.get("parts") and (t.metadata or {}).get("action_keys"):
+        bounds = _by_keys(bounds, t.metadata["action_keys"])
+    held = action_bounds(outs, bounds, margin, synthetic=obs is None) if bounds else None
+    if held:
+        problems.extend(held.pop("problems"))
     return {
         "url": url, "transport": t.name, "server_metadata": _scrub(_plain(t.metadata)),
         "calls": n, "warmup": warmup, "latency_ms": lat, "deadline_ms": deadline_ms,
         "action_shape": list(shapes[0]) if len(shapes) == 1 else None,
         "distinct_outputs": distinct, "sensitivity_checked": bool(sensitivity and varied),
         "synthetic_probe": obs is None, "verdict": "failed" if problems else "ok",
-        "problems": problems,
+        "problems": problems, **({"action_bounds": held} if held else {}),
     }  # fmt: skip
+
+
+def _by_keys(bounds: dict, keys: list) -> dict:
+    """GR00T: the training range of the action parts the server sends, in its order (a model
+    can predict a subset of the dataset's parts, in its own order). Unmatched keys: unchanged."""
+    by = {p["key"]: p for p in bounds["parts"]}
+    picked = []
+    for k in map(str, keys):
+        part = by.get(k) or by.get(k.removeprefix("action."))
+        if part is None:
+            return bounds
+        picked.append(part)
+    return {**bounds, "lo": [v for p in picked for v in p["lo"]],
+            "hi": [v for p in picked for v in p["hi"]],
+            "names": [v for p in picked for v in p["names"]]}  # fmt: skip
+
+
+def action_bounds(outs: list, bounds: dict, margin: float, synthetic: bool = False) -> dict:
+    """The replies held to the training action range: the width must match, and every action
+    must sit within [lo - margin * span, hi + margin * span] per dimension. Never changes the
+    actions. Returns the report entry, with its problems under "problems"."""
+    lo, hi = np.asarray(bounds["lo"], float), np.asarray(bounds["hi"], float)
+    names = bounds["names"]
+    want = len(lo)
+    widths = sorted({a.shape[-1] if a.ndim else 1 for a in outs})
+    got = widths[0] if len(widths) == 1 else None
+    entry = {"ok": True, "stats_format": bounds.get("format"), "names": names,
+             "range_from": bounds.get("from"), "margin": margin, "expected_dim": want,
+             "got_dim": got, "out_of_range": []}  # fmt: skip
+    problems = []
+    if got != want:
+        entry["ok"] = False
+        problems.append(
+            f"the server sends {got if got is not None else 'a changing number of'} values per "
+            f"action, but the training data's actions have {want}: the robot would get the wrong "
+            "joints (a different embodiment, robot config or padding)"
+        )
+        return {**entry, "problems": problems}
+    a = np.concatenate([x.reshape(-1, want) for x in outs])
+    a = a[np.all(np.isfinite(a), axis=1)]  # NaN/Inf already fail on their own
+    if not len(a):
+        return {**entry, "problems": problems}
+    # a dimension that never moved in training (span 0) gets a floor of 5% of the widest span,
+    # so a policy's small noise there passes and a unit mix-up still fails
+    widest = float(np.max(hi - lo)) if want else 0.0
+    span = np.maximum(hi - lo, max(SPAN_FLOOR * widest, 1e-6))
+    low, high = lo - margin * span, hi + margin * span
+    amin, amax = a.min(axis=0), a.max(axis=0)
+    excess = np.maximum((low - amin) / span, (amax - high) / span)
+    bad = [int(i) for i in np.argsort(-excess) if excess[i] > 0]
+    entry["out_of_range"] = [
+        {"index": i, "name": names[i], "got_min": round(float(amin[i]), 4),
+         "got_max": round(float(amax[i]), 4), "lo": float(lo[i]), "hi": float(hi[i])}
+        for i in bad
+    ]  # fmt: skip
+    if bad:
+        entry["ok"] = False
+        w = entry["out_of_range"][0]
+        more = len(bad) - 1
+        more = f" (and {more} more dimension{'s' * (more > 1)})" if more else ""
+        why = (
+            "; relia sent its synthetic observation, so pass --obs with a real one before "
+            "trusting this"
+            if synthetic
+            else ""
+        )
+        problems.append(
+            f"actions far outside the training range: {w['name']} got {w['got_min']:g} to "
+            f"{w['got_max']:g}, trained on {w['lo']:g} to {w['hi']:g}{more}. A missing "
+            f"denormalization or a unit mix-up (degrees for radians) looks like this{why}"
+        )
+    return {**entry, "problems": problems}
 
 
 def _scrub(v):
@@ -668,6 +749,18 @@ def lines(rep: dict, prefix: str = "") -> list[str]:
             f"probe: relia's small synthetic observation; pass --{prefix}obs FILE with one real "
             "observation to time the real input size"
         )
+    ab = rep.get("action_bounds")
+    if ab:
+        if ab["got_dim"] != ab["expected_dim"]:
+            out.append(f"action range: {ab['got_dim']} values per action, the training data has "
+                       f"{ab['expected_dim']}")  # fmt: skip
+        else:
+            n_out = len(ab["out_of_range"])
+            out.append(
+                f"action range: {ab['expected_dim']} dimensions held to the training "
+                f"{ab['range_from']} plus {ab['margin']:g} of each span; "
+                + (f"{n_out} outside" if n_out else "all inside")
+            )
     out.append("Verdict: OK" if rep["verdict"] == "ok" else "Verdict: FAILED")
     out.extend(f"- {p}" for p in rep["problems"])
     return out
