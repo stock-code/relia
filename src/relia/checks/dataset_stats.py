@@ -483,3 +483,95 @@ def audit_groot(stats: dict, modality: dict, info: dict | None = None) -> list[d
         if isinstance(st, dict) and key not in INDEX_COLUMNS:
             found.extend(_broken(key, st, hint if key in seen else ""))
     return found
+
+
+# ---- the action range a policy server's replies are held to (check-server --stats) ---------
+
+SPREAD_STDS = 5  # with only mean and std: the range is taken as mean +- 5 std
+
+
+def _bounds(st: dict, names: list[str] | None, fmt: str, cols: list[int] | None = None) -> dict:
+    """Per-dimension (lo, hi) from one action column's stats: min/max, else q01/q99, else
+    mean +- 5 std. COLS picks dimensions (GR00T's modality slices), in order."""
+
+    def vals(f: str) -> list[float]:
+        return [] if st.get(f) is None else _numbers(st[f])
+
+    for lo_f, hi_f in (("min", "max"), ("q01", "q99")):
+        lo, hi = vals(lo_f), vals(hi_f)
+        if lo and len(lo) == len(hi):
+            label = f"{lo_f}/{hi_f}"
+            break
+    else:
+        mean, std = vals("mean"), vals("std")
+        if not mean or len(mean) != len(std):
+            raise ValueError("its action stats have no min/max, q01/q99 or mean and std")
+        lo = [m - SPREAD_STDS * abs(d) for m, d in zip(mean, std, strict=True)]
+        hi = [m + SPREAD_STDS * abs(d) for m, d in zip(mean, std, strict=True)]
+        label = f"mean +- {SPREAD_STDS} std"
+    if cols is not None:
+        if any(i >= len(lo) for i in cols):
+            raise ValueError("modality.json slices reach past the action stats")
+        lo, hi = [lo[i] for i in cols], [hi[i] for i in cols]
+    if not all(map(math.isfinite, lo + hi)):
+        raise ValueError("its action stats hold NaN or Inf")
+    names = names if names and len(names) == len(lo) else [f"action[{i}]" for i in range(len(lo))]
+    return {"lo": lo, "hi": hi, "names": names, "format": fmt, "from": label}
+
+
+def action_bounds(root: str) -> dict:
+    """The training action range per dimension, for holding a policy server's actions to it:
+    {lo, hi, names, format, from}. Reads what audit_path reads: a LeRobot dataset (folder or
+    Hub id), an OpenPI norm_stats.json (its padding dropped) or a GR00T stats.json +
+    modality.json (the action slices, in modality order: how the server joins its action
+    parts). Raises ValueError when there are no usable action stats, OSError on a network
+    failure."""
+    p = Path(root)
+    files = None
+    if p.is_file() and ("norm_stats" in p.name):
+        files = ("openpi", p)
+    elif p.is_file() and p.name == "stats.json" and (p.parent / "modality.json").is_file():
+        files = ("groot", p.parent)
+    elif p.is_dir() and (p / "norm_stats.json").is_file():
+        files = ("openpi", p / "norm_stats.json")
+    elif p.is_dir():
+        for d in (p / "meta", p):
+            if (d / "modality.json").is_file() and (d / "stats.json").is_file():
+                files = ("groot", d)
+                break
+    if files and files[0] == "openpi":
+        norm = _json(_read(files[1]), root).get("norm_stats")
+        st = (norm or {}).get("actions", (norm or {}).get("action"))
+        if not isinstance(st, dict):
+            raise ValueError(f"{root}: no actions in norm_stats")
+        return _bounds(_unpad(st), None, "openpi")
+    if files:
+        d = files[1]
+        stats = _json(_read(d / "stats.json"), f"{root}: stats.json")
+        groups = _json(_read(d / "modality.json"), f"{root}: modality.json").get("action")
+        if not isinstance(groups, dict) or not groups:
+            raise ValueError(f"{root}: modality.json has no action parts")
+        cols, names, col = [], [], None
+        for g, spec in groups.items():
+            spec = spec if isinstance(spec, dict) else {}
+            col = col or spec.get("original_key", GROOT_COLUMN["action"])
+            lo, hi = spec.get("start"), spec.get("end")
+            if not (isinstance(lo, int) and isinstance(hi, int) and 0 <= lo < hi):
+                raise ValueError(f"{root}: modality.json action.{g} has no usable start and end")
+            cols += range(lo, hi)
+            names += [f"action.{g}[{i}]" for i in range(lo, hi)]
+        st = stats.get(col)
+        if not isinstance(st, dict):
+            raise ValueError(f"{root}: stats.json has no stats for {col}")
+        return _bounds(st, names, "groot", cols)
+    if p.is_file():
+        raise ValueError(f"{root}: not a norm_stats.json or a GR00T stats.json; for a LeRobot "
+                         "dataset give its folder")  # fmt: skip
+    info, stats = load(root)
+    st = stats.get("action")
+    if not isinstance(st, dict):
+        raise ValueError(f"{root}: stats.json has no action stats")
+    spec = (info.get("features") or {}).get("action") or {}
+    raw = spec.get("names")
+    names = raw if isinstance(raw, list) and all(isinstance(n, str) for n in raw) else None
+    return _bounds(st, names, "lerobot")
