@@ -689,9 +689,10 @@ def cmd_guard(args) -> int:
         if command:
             return bad("--save-ref keeps a snapshot and starts nothing: drop the command")
         if (args.ref or args.ref_image or args.calibration_ref or args.policy or args.eval_cmd
-                or args.min_fps is not None or args.server):  # fmt: skip
+                or args.min_fps is not None):  # fmt: skip
             return bad(
-                "--save-ref takes only --calibration and a frame (--live-image or --capture)"
+                "--save-ref takes only --calibration, a frame (--live-image or --capture) and "
+                "--server"
             )
         try:
             saved = save_snapshot(args)
@@ -710,6 +711,10 @@ def cmd_guard(args) -> int:
         for name, cam in (meta.get("cameras") or {}).items():
             h, w = cam["frame_shape"][:2]
             print(f"  {cam['file']}  {w}x{h} frame from camera {name} ({cam['source']})")
+        if srv := meta.get("server"):
+            keys = f", action keys {', '.join(srv['action_keys'])}" if srv["action_keys"] else ""
+            print(f"  server  {srv['protocol']}, actions {srv['action_shape']}{keys}, "
+                  f"p95 {srv['p95_ms']:.1f} ms")  # fmt: skip
         live = (
             [x for n, src in args.captures for x in ("--capture", f"{n}={src}")]
             + ([] if "frame_shape" not in meta
@@ -717,8 +722,9 @@ def cmd_guard(args) -> int:
                else ["--live-image", "<a frame saved now>"])
         )  # fmt: skip
         cal = ["--calibration", str(args.calibration)] if args.calibration else []
+        srv = ["--server", args.server] if args.server else []
         print("Before each session: relia guard --ref " + " ".join(
-            [saved["saved"], *cal, *live, "--", "<command>"]))  # fmt: skip
+            [saved["saved"], *cal, *live, *srv, "--", "<command>"]))  # fmt: skip
         return 0
     if args.ref:
         from relia.checks.guard import use_snapshot
