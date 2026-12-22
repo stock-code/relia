@@ -295,11 +295,22 @@ def sequential_paired(
 # ---- partial credit: scores in [0, 1] ------------------------------------------------------
 
 
+# Student t's 97.5% quantile for 1 to 30 degrees of freedom (the standard table)
+_T975 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179,
+         2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064,
+         2.060, 2.056, 2.052, 2.048, 2.045, 2.042)  # fmt: skip
+
+
 def _t975(df: float) -> float:
-    """Student t's 97.5% quantile (Cornish-Fisher in 1/df; within 0.3% of the table from df 3)."""
+    """Student t's 97.5% quantile: the table up to 30 degrees of freedom (rounded down, so the
+    interval errs wide), then Cornish-Fisher in 1/df (within 0.1% from there)."""
+    if not math.isfinite(df):
+        return Z95
+    if df < 1:
+        return math.inf
+    if df <= 30:
+        return _T975[int(df) - 1]
     z = Z95
-    if df <= 0 or not math.isfinite(df):
-        return z
     g1 = (z**3 + z) / 4
     g2 = (5 * z**5 + 16 * z**3 + 3 * z) / 96
     g3 = (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / 384
@@ -345,6 +356,14 @@ def compare_scores(
     if not na or not nb:
         raise ValueError("compare needs scores for both policies")
     ma, mb = sum(a) / na, sum(b) / nb
+    if (min(na, nb) if not paired else na) < 2:  # one episode has no spread to measure
+        d = mb - ma
+        sentence = (
+            f"Can't tell yet: mean score {names[0]} {ma:.2f} vs {names[1]} {mb:.2f} from "
+            f"{min(na, nb)} episode{'s' if min(na, nb) != 1 else ''}; at least 2 per policy are "
+            "needed for an interval."
+        )
+        return Verdict("can't tell yet", d, (-1.0, 1.0), None, None, sentence)
     if paired:
         if na != nb:
             raise ValueError("paired comparison needs equal episode counts")
@@ -355,7 +374,8 @@ def compare_scores(
         va = sum((x - ma) ** 2 for x in a) / max(na - 1, 1)
         vb = sum((x - mb) ** 2 for x in b) / max(nb - 1, 1)
         se2 = va / na + vb / nb
-        df = se2**2 / ((va / na) ** 2 / max(na - 1, 1) + (vb / nb) ** 2 / max(nb - 1, 1) or 1)
+        den = (va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1)
+        df = se2**2 / den if den else math.inf  # no spread at all: the gap is exact
         half = _t975(df) * math.sqrt(se2)
         need = _score_need(d, math.sqrt(va + vb))
     lo, hi = max(-1.0, d - half), min(1.0, d + half)

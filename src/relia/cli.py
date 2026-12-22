@@ -191,6 +191,8 @@ def _compare_scores(a, b, args, min_share, notes) -> int:
         for line in [note, *said]:
             if line:
                 print(line)
+        if diff := differences(a, b):
+            print("Setup differs: " + "; ".join(diff))
         return 0
     oa, ob, paired = paired_outcomes(a, b, args.axis, args.severity, min_share, store.score)
     clusters = paired_starts(a, b, args.axis, args.severity, min_share) if paired else None

@@ -168,3 +168,30 @@ def test_a_row_without_a_score_is_written_without_the_key(tmp_path):
     store.append(f, [ep("r", 1, ok=True), replace(ep("r", 2, ok=False), score=0.4)])
     first, second = (json.loads(x) for x in f.read_text().splitlines())
     assert "score" not in first and second["score"] == 0.4  # 0.1.6 and older still read `first`
+
+
+def test_too_few_pairs_never_call_a_winner():
+    assert compare_scores([0.2], [0.6], paired=True).decision == "can't tell yet"
+    assert compare_scores([0.2], [0.9], paired=False).decision == "can't tell yet"
+
+
+def test_small_samples_use_exact_t_quantiles():
+    from relia.core.stats import _t975
+
+    for df, t in ((1, 12.706), (2, 4.303), (3, 3.182), (10, 2.228), (30, 2.042)):
+        assert _t975(df) == pytest.approx(t, abs=0.002)
+    # 3 pairs with differences 0.3, 0.5, 0.7: mean 0.5, sd 0.2, exact half-width 0.497
+    v = compare_scores([0.1, 0.1, 0.1], [0.4, 0.6, 0.8], paired=True)
+    assert v.diff_ci[0] == pytest.approx(0.5 - 4.303 * 0.2 / 3**0.5, abs=0.002)
+
+
+def test_sequential_score_text_says_when_setups_differ(tmp_path, capsys):
+    rng = random.Random(5)
+    a, b = _beta_pairs(rng, 100, 0.3, 0.7)
+    fa = _scored(tmp_path, "a", a)
+    rows = [replace(ep("b", 1000 + i, ok=s >= 1.0), score=s, setup={"lerobot": "9.9"})
+            for i, s in enumerate(b)]  # fmt: skip
+    fb = tmp_path / "b" / "episodes.jsonl"
+    store.append(fb, rows)
+    assert main(["compare", str(fa), str(fb), "--metric", "score", "--sequential"]) == 0
+    assert "Setup differs" in capsys.readouterr().out
