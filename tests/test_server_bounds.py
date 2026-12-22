@@ -159,3 +159,53 @@ def test_guard_server_stats_blocks_the_command(serve, capsys, tmp_path):
 def test_server_stats_without_server_exits_2(capsys, tmp_path):
     assert main(["guard", "--server-stats", _lerobot(tmp_path), "--", "true"]) == 2
     assert "--server" in capsys.readouterr().err
+
+
+def test_a_dimension_constant_in_training_allows_a_little_noise(serve, capsys, tmp_path):
+    lo, hi = [-1.0] * 5 + [0.0], [1.0] * 5 + [0.0]  # the last joint never moved in the demos
+
+    def near(obs, i):
+        status, body = _good(obs, i)
+        return status, {"actions": [[*row[:5], 0.003] for row in body["actions"]]}
+
+    code, got = _run(capsys, serve(near), "--stats", _lerobot(tmp_path, lo, hi))
+    assert code == 0, got
+    code, got = _run(capsys, serve(_scaled(57.3)), "--stats", _lerobot(tmp_path / "d", lo, hi))
+    assert code == 1, got
+
+
+class _Fake:
+    """A transport that answers with fixed actions and reports GR00T's action keys."""
+
+    name = "groot-zmq"
+
+    def __init__(self, keys, width):
+        self.metadata, self.width, self.i = {"action_keys": keys}, width, 0
+
+    def infer(self, obs):
+        self.i += 1
+        return {"actions": [[0.1 * self.i] * self.width] * 4}
+
+    def close(self):
+        pass
+
+
+def test_groot_bounds_follow_the_action_keys_the_server_sends(tmp_path):
+    from relia.checks import server_check
+
+    meta = tmp_path / "g" / "meta"
+    meta.mkdir(parents=True)
+    st = {"min": [-1.0] * 6 + [-50.0, -50.0], "max": [1.0] * 6 + [50.0, 50.0]}
+    (meta / "stats.json").write_text(json.dumps({"action": st}))
+    modality = {"action": {"base": {"start": 6, "end": 8}, "arm": {"start": 0, "end": 5},
+                           "gripper": {"start": 5, "end": 6}}}  # fmt: skip
+    (meta / "modality.json").write_text(json.dumps(modality))
+    bounds = dataset_stats.action_bounds(str(tmp_path / "g"))
+    # the model predicts arm and gripper only, in its own order: 6 values, no base
+    rep = server_check.run("zmq://x:1", n=3, bounds=bounds, transport=_Fake(["arm", "gripper"], 6))
+    ab = rep["action_bounds"]
+    assert ab["ok"] and ab["expected_dim"] == 6, rep
+    assert rep["verdict"] == "ok", rep
+    rep = server_check.run("zmq://x:1", n=3, bounds=bounds,
+                           transport=_Fake(["action.gripper", "action.arm"], 6))  # fmt: skip
+    assert rep["action_bounds"]["names"][0] == "action.gripper[5]", rep

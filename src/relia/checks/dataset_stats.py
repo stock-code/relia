@@ -551,19 +551,29 @@ def action_bounds(root: str) -> dict:
         groups = _json(_read(d / "modality.json"), f"{root}: modality.json").get("action")
         if not isinstance(groups, dict) or not groups:
             raise ValueError(f"{root}: modality.json has no action parts")
-        cols, names, col = [], [], None
+        parts, col = [], None
         for g, spec in groups.items():
             spec = spec if isinstance(spec, dict) else {}
             col = col or spec.get("original_key", GROOT_COLUMN["action"])
             lo, hi = spec.get("start"), spec.get("end")
             if not (isinstance(lo, int) and isinstance(hi, int) and 0 <= lo < hi):
                 raise ValueError(f"{root}: modality.json action.{g} has no usable start and end")
-            cols += range(lo, hi)
-            names += [f"action.{g}[{i}]" for i in range(lo, hi)]
+            parts.append((str(g), list(range(lo, hi))))
         st = stats.get(col)
         if not isinstance(st, dict):
             raise ValueError(f"{root}: stats.json has no stats for {col}")
-        return _bounds(st, names, "groot", cols)
+        cols = [i for _, c in parts for i in c]
+        names = [f"action.{g}[{i}]" for g, c in parts for i in c]
+        out = _bounds(st, names, "groot", cols)
+        # per action part, so the check can follow the keys a server actually sends
+        at = 0
+        out["parts"] = []
+        for g, c in parts:
+            k = slice(at, at + len(c))
+            out["parts"].append({"key": g, "lo": out["lo"][k], "hi": out["hi"][k],
+                                 "names": out["names"][k]})  # fmt: skip
+            at += len(c)
+        return out
     if p.is_file():
         raise ValueError(f"{root}: not a norm_stats.json or a GR00T stats.json; for a LeRobot "
                          "dataset give its folder")  # fmt: skip

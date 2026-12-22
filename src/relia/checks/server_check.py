@@ -37,6 +37,7 @@ SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
 # A protected server's token, read from the environment only (never argv, never printed):
 # GR00T's --api-token, OpenPI's api_key (Authorization: Api-Key), HTTP Authorization: Bearer.
 TOKEN_ENV = "RELIA_SERVER_TOKEN"
+SPAN_FLOOR = 0.05  # a constant dimension's span: this share of the widest one
 STATS_MARGIN = 0.25  # how far past the training range, as a share of its span, still passes
 INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
@@ -551,6 +552,8 @@ def run(
             "reading its input (a frozen or placeholder server, or inputs it ignores). Use "
             "--no-sensitivity if that is expected"
         )
+    if bounds and bounds.get("parts") and (t.metadata or {}).get("action_keys"):
+        bounds = _by_keys(bounds, t.metadata["action_keys"])
     held = action_bounds(outs, bounds, margin, synthetic=obs is None) if bounds else None
     if held:
         problems.extend(held.pop("problems"))
@@ -564,6 +567,21 @@ def run(
     }  # fmt: skip
 
 
+def _by_keys(bounds: dict, keys: list) -> dict:
+    """GR00T: the training range of the action parts the server sends, in its order (a model
+    can predict a subset of the dataset's parts, in its own order). Unmatched keys: unchanged."""
+    by = {p["key"]: p for p in bounds["parts"]}
+    picked = []
+    for k in map(str, keys):
+        part = by.get(k) or by.get(k.removeprefix("action."))
+        if part is None:
+            return bounds
+        picked.append(part)
+    return {**bounds, "lo": [v for p in picked for v in p["lo"]],
+            "hi": [v for p in picked for v in p["hi"]],
+            "names": [v for p in picked for v in p["names"]]}  # fmt: skip
+
+
 def action_bounds(outs: list, bounds: dict, margin: float, synthetic: bool = False) -> dict:
     """The replies held to the training action range: the width must match, and every action
     must sit within [lo - margin * span, hi + margin * span] per dimension. Never changes the
@@ -573,7 +591,7 @@ def action_bounds(outs: list, bounds: dict, margin: float, synthetic: bool = Fal
     want = len(lo)
     widths = sorted({a.shape[-1] if a.ndim else 1 for a in outs})
     got = widths[0] if len(widths) == 1 else None
-    entry = {"ok": True, "stats_format": bounds.get("format"),
+    entry = {"ok": True, "stats_format": bounds.get("format"), "names": names,
              "range_from": bounds.get("from"), "margin": margin, "expected_dim": want,
              "got_dim": got, "out_of_range": []}  # fmt: skip
     problems = []
@@ -589,7 +607,10 @@ def action_bounds(outs: list, bounds: dict, margin: float, synthetic: bool = Fal
     a = a[np.all(np.isfinite(a), axis=1)]  # NaN/Inf already fail on their own
     if not len(a):
         return {**entry, "problems": problems}
-    span = np.maximum(hi - lo, 1e-6 * np.maximum(1.0, np.abs(hi)))
+    # a dimension that never moved in training (span 0) gets a floor of 5% of the widest span,
+    # so a policy's small noise there passes and a unit mix-up still fails
+    widest = float(np.max(hi - lo)) if want else 0.0
+    span = np.maximum(hi - lo, max(SPAN_FLOOR * widest, 1e-6))
     low, high = lo - margin * span, hi + margin * span
     amin, amax = a.min(axis=0), a.max(axis=0)
     excess = np.maximum((low - amin) / span, (amax - high) / span)
