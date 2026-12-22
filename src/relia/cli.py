@@ -1161,9 +1161,15 @@ def _markdown_card(cmd, args, render) -> int:
         return 2
     args.json, args.markdown = True, False
     buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        code = cmd(args)
-    payload = json.loads(buf.getvalue())
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = cmd(args)
+    finally:  # a crash reaches main() as a plain error, not as the --json error object
+        args.json = False
+    try:
+        payload = json.loads(buf.getvalue())
+    except ValueError:
+        raise RuntimeError(f"{args.cmd} printed something other than its report") from None
     if payload.get("verdict") == "error":
         print(f"relia: {_scrub(payload['error'])}", file=sys.stderr)
         return code

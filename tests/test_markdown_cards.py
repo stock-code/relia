@@ -115,3 +115,18 @@ def test_card_payloads_match_json(tmp_path, capsys):
     assert demos_card(payload, 0) == _card(capsys, "check-demos", root, "--stats-only")[1].rstrip(
         "\n"
     )
+
+
+@pytest.mark.parametrize("boom", [OSError("disk gone"), RuntimeError("bug"), "stray"])
+def test_a_crash_under_markdown_is_a_plain_error(monkeypatch, capsys, tmp_path, boom):
+    import relia.cli
+
+    def broken(args, bad_input):
+        if boom == "stray":
+            print("Resolving data files: 100%")  # not JSON: no card can be drawn from it
+            return 0
+        raise boom
+
+    monkeypatch.setattr(relia.cli, "_check_demo_stats", broken)
+    code, out, err = _card(capsys, "check-demos", str(tmp_path), "--stats-only")
+    assert code == 2 and out == "" and "relia" in err and '"verdict"' not in err
