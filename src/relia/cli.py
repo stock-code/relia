@@ -18,6 +18,40 @@ from relia.core.axes import ENVS
 
 DEFAULT_SEVERITIES = (0.25, 0.5, 1.0)
 
+# `relia --help` lists the commands by the stage of work they serve, as docs/commands.md does.
+HELP_GROUPS = (
+    ("Start and audit", ("demo", "check-demos", "check-eval", "check-server", "import")),
+    ("Compare, rank and gate", ("compare", "rank", "gate", "drift", "report")),
+    ("Real robot and pre-session guard", ("guard", "check-robot", "check-calibration",
+                                          "check-view", "check-pose", "replay-scripted",
+                                          "race-real")),
+    ("Simulate, stress-test and race", ("check", "run", "race", "race-eval", "pick", "sim-demos")),
+    ("Verify and audit labels", ("verify", "review", "relabel")),
+)  # fmt: skip
+
+
+def _grouped_help(sub) -> str:
+    """The commands block of `relia --help`: one group per stage, each command with its line.
+    A command missing from HELP_GROUPS still shows, under "Other" (a test keeps that empty)."""
+    lines = {a.dest: a.help or "" for a in sub._choices_actions}
+    width = max(map(len, lines)) + 2
+    out, seen = ["commands:"], set()
+    for title, names in HELP_GROUPS:
+        out.append(f"  {title}:")
+        for name in names:
+            if name in lines:
+                out.append(f"    {name:<{width}}{lines[name]}")
+                seen.add(name)
+    rest = [n for n in lines if n not in seen]
+    if rest:
+        out.append("  Other:")
+        out += [f"    {n:<{width}}{lines[n]}" for n in rest]
+    out.append("")
+    out.append(
+        "Run `relia <command> --help` for a command's options; docs/commands.md has examples."
+    )
+    return "\n".join(out)
+
 
 def _cells(axes: list[str], severities: list[float]) -> list[tuple[str, float]]:
     cells = [("baseline", 0.0)]
@@ -2204,11 +2238,14 @@ ROWS_HELP = (
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="relia", description=__doc__)
+    p = argparse.ArgumentParser(
+        prog="relia", usage="relia [-h] [--version] <command> ...", description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )  # fmt: skip
     from relia import __version__
 
     p.add_argument("--version", action="version", version=f"relia {__version__}")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="<command>")
 
     r = sub.add_parser("run", help="run a policy through baseline + stress cells")
     r.add_argument("--policy", required=True, help="Hub id or local checkpoint dir")
@@ -2726,6 +2763,8 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--dry-run", action="store_true", help="count changes, write nothing")
     rl.set_defaults(fn=cmd_relabel)
 
+    sub.help = argparse.SUPPRESS  # listed by stage in the epilog instead of one flat list
+    p.epilog = _grouped_help(sub)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     out = Path(args.out) if isinstance(getattr(args, "out", None), str) else None
