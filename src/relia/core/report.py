@@ -1221,8 +1221,9 @@ def _rate_json(r: Rate) -> dict:
 
 
 def _sha256(path: Path) -> tuple[str | None, list[str]]:
-    """Digest of an input and the files it covers: a file itself; a run folder its rows file;
-    any other folder (a lerobot-eval output) its JSON files, in name order."""
+    """Digest of an input and the files it covers: a file itself; a run folder its rows file; an
+    IsaacLab-Arena folder its episode_results files; any other folder (a lerobot-eval output) its
+    JSON files, in name order."""
     import hashlib
 
     if path.is_file():
@@ -1230,6 +1231,15 @@ def _sha256(path: Path) -> tuple[str | None, list[str]]:
     rows = path / "episodes.jsonl"
     if rows.is_file():
         return hashlib.sha256(rows.read_bytes()).hexdigest(), [rows.name]
+    from relia.core.importer import arena_files
+
+    arena = arena_files(path)  # IsaacLab-Arena keeps its results in job subfolders
+    if arena:
+        h = hashlib.sha256()
+        names = [f.relative_to(path).as_posix() for f in arena]
+        for name, f in zip(names, arena, strict=True):
+            h.update(name.encode() + b"\0" + f.read_bytes() + b"\0")
+        return h.hexdigest(), names
     found = sorted(p for p in path.glob("*.json*") if p.is_file())
     if not found:
         return None, []

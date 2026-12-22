@@ -142,3 +142,21 @@ def test_rank_and_drift_read_arena_output_directly(tmp_path, capsys):
     assert [r["policy"] for r in json.loads(capsys.readouterr().out)["rows"]] == ["p1", "p2", "p3"]
     assert main(["drift", str(c), "--baseline", str(a), "--json"]) in (0, 1)
     assert json.loads(capsys.readouterr().out)["verdict"]
+
+
+def test_import_prints_the_notes_and_how_rows_pair(tmp_path, capsys):
+    f = _write(tmp_path / "episode_results.jsonl",
+               [_rec(0, 0, True, 1.7), _rec(1, 0, None), _rec(2, 0, False)])  # fmt: skip
+    assert main(["import", str(f), "--name", "a", "--out", str(tmp_path / "o")]) == 0
+    out = capsys.readouterr().out
+    assert "1 episode recorded no success outcome" in out and "[0, 1]" in out
+    assert "From IsaacLab-Arena" in out and "env_id" in out
+
+
+def test_report_json_hashes_the_arena_files_it_read(tmp_path, capsys):
+    a = _run(tmp_path / "base", [True, False] * 10)
+    b = _run(tmp_path / "cand", [True, True] * 10)
+    assert main(["report", str(a), str(b), "--json"]) == 0
+    got = json.loads(capsys.readouterr().out)
+    for item in got["inputs"]:
+        assert item["sha256"] and item["hashed"] == ["pick_cube/episode_results.jsonl"], item
