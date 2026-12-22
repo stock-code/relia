@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import html
+import math
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
@@ -861,6 +862,19 @@ def _sim_vs_arm_section(runs: dict) -> list[str]:
     return out
 
 
+def _not_shown(runs: dict) -> str:
+    """The report's "What this report does not show" items, as <li> elements."""
+    return (
+        "<li>Simulation only: real cameras, lighting and hardware differ.</li>"
+        "<li>Stress axes are synthetic and one at a time; real failures combine them.</li>"
+        "<li>Stress cells use fewer episodes than the baseline, so their intervals are wider.</li>"
+        "<li>Failure labels follow the stages the simulator reports, plus relia's own check for "
+        "contact by any robot part where a row recorded it; they say where an episode stopped, "
+        f"not why.</li>{_training_seed_note(runs)}{_unrecorded_setup_note(runs)}"
+        f"{_imported_note(runs)}"
+    )
+
+
 def write_report(
     run_files: list[Path],
     out: Path,
@@ -1186,16 +1200,155 @@ def write_report(
                 )
 
     body.append(
-        '<h2>What this report does not show</h2><ul class="note">'
-        "<li>Simulation only: real cameras, lighting and hardware differ.</li>"
-        "<li>Stress axes are synthetic and one at a time; real failures combine them.</li>"
-        "<li>Stress cells use fewer episodes than the baseline, so their intervals are wider.</li>"
-        "<li>Failure labels follow the stages the simulator reports, plus relia's own check for "
-        "contact by any robot part where a row recorded it; they say where an episode stopped, "
-        f"not why.</li>{_training_seed_note(runs)}{_unrecorded_setup_note(runs)}"
-        f"{_imported_note(runs)}</ul>"
+        f'<h2>What this report does not show</h2><ul class="note">{_not_shown(runs)}</ul>'
         '<p class="foot">Made with relia. Rebuild: <code>relia report runs/*/episodes.jsonl</code></p>'
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page(title, "".join(body), width=1080, css=CSS))
     return out
+
+
+# --------------------------------------------------------------------------- JSON bundle
+SCHEMA_VERSION = 1
+
+
+def _ci(r: Rate) -> list[float]:
+    return list(r.ci)
+
+
+def _rate_json(r: Rate) -> dict:
+    return {"k": r.k, "n": r.n, "rate": r.p if r.n else None, "ci_95": _ci(r)}
+
+
+def _sha256(path: Path) -> tuple[str | None, list[str]]:
+    """Digest of an input and the files it covers: a file itself; a run folder its rows file;
+    any other folder (a lerobot-eval output) its JSON files, in name order."""
+    import hashlib
+
+    if path.is_file():
+        return hashlib.sha256(path.read_bytes()).hexdigest(), [path.name]
+    rows = path / "episodes.jsonl"
+    if rows.is_file():
+        return hashlib.sha256(rows.read_bytes()).hexdigest(), [rows.name]
+    found = sorted(p for p in path.glob("*.json*") if p.is_file())
+    if not found:
+        return None, []
+    h = hashlib.sha256()
+    for p in found:
+        h.update(p.name.encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest(), [p.name for p in found]
+
+
+def _text(fragment: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
+
+
+def report_data(
+    run_files: list[Path], published: dict[str, float] | None = None, combine: bool = False
+) -> dict:
+    """Everything the report shows, as data, rebuilt from the rows and reviews only (no clock,
+    no paths beyond the inputs), so the same rows give the same JSON: for CI archives and audits.
+    """
+    from relia import __version__
+    from relia.core.importer import load_rows, run_names
+    from relia.core.review import _key, accuracy, latest, read_reviews
+
+    published = published or {}
+    files = list(dict.fromkeys(run_files))
+    inputs = []
+    for f, name in zip(files, run_names(files), strict=True):
+        eps, _ = load_rows(f, name)
+        digest, covers = _sha256(f)
+        inputs.append({"path": str(f), "run": eps[0].run if eps else None,
+                       "episode_count": len(eps), "sha256": digest, "hashed": covers})  # fmt: skip
+    runs, dirs = load_runs(files, combine)
+    if not runs:
+        raise ValueError("no episodes in the given runs")
+    cells_of = {f: cells(eps) for f, eps in runs.items()}
+    out_runs = []
+    for f, eps in runs.items():
+        c = cells_of[f]
+        base = rate(c.get(("baseline", 0.0), []))
+        pub = published.get(eps[0].run)
+        stress = {
+            axis: {
+                "breaking_point": bp,
+                "curve": [{"severity": sev, **_rate_json(r)} for sev, r in curve],
+            }
+            for axis, bp, curve in rank_axes(base, c)
+        }
+        fails = [e for e in eps if not e.success]
+        by_cell: dict[str, dict[str, int]] = {}
+        for e in sorted(fails, key=lambda e: (e.axis != "baseline", e.cell)):
+            name = cell_name(*e.cell)
+            by_cell.setdefault(name, {})
+            by_cell[name][e.label_text] = by_cell[name].get(e.label_text, 0) + 1
+        with_contact = sum(e.contact_hold is not None for e in eps)
+        why = _unlabelled_why(eps)
+        failures = {
+            "label_source": None if why else label_source(rule_task(eps[0]), bool(with_contact)),
+            "not_labelled": why,
+            **{k: dict(sorted(v.items())) for k, v in by_cell.items()},
+        }
+        reviews = latest([r for d in dirs[f] for r in read_reviews(d)])
+        current = {_key(e): e.label_text for e in fails}
+        blind = [r for r in reviews if not _fitted(r, current.get(_key(r), r["rule_label"]))]
+        acc = accuracy(blind, current)
+        rev = None
+        if "all" in acc:
+            a = acc["all"]
+            rev = {"reviewed": a.n, "agreed": a.k, "accuracy": a.p, "ci_95": _ci(a),
+                   "left_out_fitted": len(reviews) - len(blind),
+                   "per_label": {lab: _rate_json(r) for lab, r in sorted(acc.items())
+                                 if lab != "all"}}  # fmt: skip
+        env = envelope_rate(eps)
+        out_runs.append({
+            "run": eps[0].run, "task": eps[0].task, "policy": eps[0].policy,
+            "episodes": len(eps), "baseline": _rate_json(base),
+            "published": None if pub is None else {
+                "rate": pub, "inside_ci": bool(base.n) and base.ci[0] <= pub <= base.ci[1]},
+            "stress": stress, "failures": failures, "reviews": rev,
+            "envelope": None if env is None else {
+                **_rate_json(env[0]), "furthest_joint": env[1] or None,
+                "furthest_past": env[2] if env[1] and math.isfinite(env[2]) else None},
+        })  # fmt: skip
+    comparisons = []
+    for task_files in by_task(runs).values():
+        a_f = task_files[0]
+        for b_f in task_files[1:]:
+            a, b = runs[a_f], runs[b_f]
+            ca, cb = cells_of[a_f], cells_of[b_f]
+            names = (a[0].run, b[0].run)
+            out_cells, any_paired = [], False
+            for axis, sev in shared_cells(ca, cb):
+                oa, ob, paired = pair(ca[(axis, sev)], cb[(axis, sev)])
+                any_paired |= paired
+                clusters = starts(ca[(axis, sev)], cb[(axis, sev)]) if paired else None
+                v = compare(oa, ob, paired=paired, names=names, clusters=clusters)
+                seq = None
+                if paired:
+                    sa, sb, total = seed_order_pairs(ca[(axis, sev)], cb[(axis, sev)])
+                    s = sequential_paired(sa, sb, names=names)
+                    seq = {"pairs_used": len(sa), "pairs_total": total, "verdict": s.decision,
+                           "stopped_at": s.stopped_at, "e_value": s.e_value}  # fmt: skip
+                out_cells.append({
+                    "axis": axis, "severity": sev, "paired": paired, "n_a": len(oa),
+                    "n_b": len(ob), "k_a": sum(oa), "k_b": sum(ob), "diff": v.diff,
+                    "diff_ci": list(v.diff_ci), "p_value": v.p_value,
+                    "more_trials": v.more_trials, "verdict": v.decision,
+                    "sentence": v.sentence, "sequential": seq,
+                })  # fmt: skip
+            comparisons.append({"run_a": names[0], "run_b": names[1], "task": a[0].task,
+                                "paired": any_paired, "cells": out_cells,
+                                "setup_differs": setup_differences(a, b)})  # fmt: skip
+    items = re.findall(r"<li>(.*?)</li>", _not_shown(runs), flags=re.S)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "relia_version": __version__,
+        "inputs": inputs,
+        "synthetic": any(is_synthetic(eps) for eps in runs.values()),
+        "notices": notices(runs.values()),
+        "runs": out_runs,
+        "comparisons": comparisons,
+        "not_checked": [_text(x) for x in items],
+    }
