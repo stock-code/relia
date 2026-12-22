@@ -30,3 +30,12 @@ relia is a local command-line tool: no hosted service, accounts or telemetry.
   code. Only run checkpoints and commands you trust: relia does not sandbox them.
 - Rows, datasets and eval files you pass in are read as data. A malformed file should give exit 2
   and a message, never code execution; if you find otherwise, that's a vulnerability.
+- `relia check-server` and `relia guard --server` talk to a remote policy server you name. A
+  token for it comes only from the `RELIA_SERVER_TOKEN` environment variable, never from the
+  command line, so it stays out of shell history and process lists. relia never prints it: it is
+  replaced by `***` in error messages and in what the server says about itself, a value with a
+  control character in it (a pasted newline) is refused before anything is sent, and a redirect
+  to another host or from https to http is followed without it.
+- Replies from an Isaac-GR00T server (`zmq://`) are decoded with `allow_pickle=False`: arrays of
+  objects or structured dtypes, which would need pickle, are refused unread. A reply can't run
+  code on your machine.

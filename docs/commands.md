@@ -33,6 +33,7 @@ relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --
 ## Compare, rank and gate in CI
 
 ```bash
+relia demo --out runs/demo   # no data yet: two synthetic runs, their compare and gate verdict and a report in seconds (no GPU, no torch)
 relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says if paired; --shared pairs on the seeds both share
 relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit 1 on a clear regression
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
@@ -82,6 +83,7 @@ relia check-server ws://<host>:8000 --fps 15 --chunk-size 10 --obs obs.json   # 
 relia check-server http://<host>:8000/act --deadline-ms 100 --obs obs.json   # any HTTP endpoint that takes a JSON observation and returns {"actions": [...]}
 relia check-server zmq://<host>:5555 --fps 30 --chunk-size 16 --obs obs.json   # an Isaac-GR00T policy server (needs the [server] extra); obs.json in GR00T's nested form {"video": {...}, "state": {...}, "language": {...}}; the action parts are joined on the last axis; arrays that need pickle are refused
 RELIA_SERVER_TOKEN=<token> relia check-server zmq://<host>:5555 --obs obs.json   # a protected server: the token comes from the environment, never argv, and is never printed; sent as GR00T's api_token (zmq://), OpenPI's Authorization: Api-Key (ws://, as openpi-client's api_key) or Authorization: Bearer (http://); a refusal (Unauthorized, HTTP 401/403) says whether the variable is missing or wrong
+relia check-pose --port <port> --out runs/pose   # needs [sim]; before the first scripted pick: each joint moved one at a time, checked against the simulator's pose (--robot so101-sim: the same check in simulation)
 relia replay-scripted --robot so101 --port <port> --out runs/scripted-arm  # setup check, no policy
 relia race-real --a <current> --b <candidate> --task "cube into bin" --out runs/cube \
   --robot so101 --port /dev/tty.usbmodem1 --camera front=0 --demos <training dataset>   # real arm: view checked first; you place and mark (--sheet sheet.html: printable grid)
@@ -100,18 +102,20 @@ relia run --policy lerobot/act_aloha_sim_transfer_cube_human --env aloha \
   --task AlohaTransferCube-v0 --name act --out runs/act --n 200 --n-stress 40
 relia race --a <current policy> --b <candidate> --env aloha --task AlohaTransferCube-v0 \
   --out runs/race --max 500    # stops when the paired evidence decides
+relia sim-demos --out <dataset dir> --n 100 --seed 7   # scripted picks on the simulated SO-101, saved as a LeRobot dataset to train on (--other-grip 0.3: a share of demos gripping another face)
 relia pick --policy <ckpt 20k> --policy <ckpt 40k> --policy <ckpt 60k> --env aloha \
   --task AlohaTransferCube-v0 --out runs/pick   # before the robot: drops each checkpoint once beaten (--axis latency: under stress)
 ```
 
 ## Verify and review
 
-`verify` reruns simulator rows (`[sim]`); `review` needs nothing extra.
+`verify` reruns simulator rows (`[sim]`); `review` and `relabel` need nothing extra.
 
 ```bash
 relia verify runs/act/episodes.jsonl   # rerun 3 stored batches; exit 1 if any row differs
 relia verify runs/pick/ckpt/episodes.jsonl --batches 10  # so101-sim rows: rerun on stored placements
 relia review runs/act          # confirm or relabel failures; the report shows rule accuracy
+relia relabel runs/act/episodes.jsonl --dry-run   # after the failure rules change: how many stored labels the new rules would change; without --dry-run it rewrites the file
 ```
 
 ## Notes
