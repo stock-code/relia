@@ -17,9 +17,11 @@ from dataclasses import dataclass, field
 from relia.core import store
 from relia.core.report import cell_name, cells, pair, shared_cells, starts
 from relia.core.stats import (
+    NO_SPREAD_MIN,
     clustered_paired,
     newcombe_diff,
     newcombe_paired,
+    no_spread,
     norm_ppf,
     repeats,
     scale_need,
@@ -101,9 +103,6 @@ def gate(
     return GateResult(ok, lines, cells_out)
 
 
-NO_SPREAD_MIN = 30  # episodes per policy before a gap with no spread at all can fail a build
-
-
 def _gate_scores(cm, cc, shared, alpha: float) -> GateResult:
     """gate on mean score: a cell regresses when its family-wise interval of the mean score
     difference lies below zero."""
@@ -128,7 +127,7 @@ def _gate_scores(cm, cc, shared, alpha: float) -> GateResult:
         _, lo, hi, need = score_diff(a, b, paired, clusters, q)
         cell["diff_ci"] = [lo, hi]
         n = len(a) if paired else min(len(a), len(b))
-        if hi - lo == 0 and n < NO_SPREAD_MIN:  # identical gaps: few episodes don't prove it
+        if no_spread(lo, hi) and n < NO_SPREAD_MIN:  # identical gaps: few don't prove it
             cell["verdict"] = "unsettled"
             lines.append(
                 f"unsettled   {name}: {means}; the scores have no spread, so {n} episodes "

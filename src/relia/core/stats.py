@@ -425,6 +425,22 @@ def _score_need(gap: float, sd: float, power_z: float = 0.8416) -> int | None:
     return math.ceil(((Z95 + power_z) * sd / abs(gap)) ** 2)
 
 
+# episodes per policy before a score gap with no spread at all (a zero-width interval) counts:
+# 2 episodes that each moved by 0.3 are not proof of a 0.3 gap
+NO_SPREAD_MIN = 30
+
+
+NO_SPREAD_WIDTH = 0.005  # half a point of score: an interval this narrow prints as "+30 to +30"
+
+
+def no_spread(lo: float, hi: float) -> bool:
+    """An interval with no width worth the name: narrower than half a point of score, so it
+    prints as one number. Below NO_SPREAD_MIN episodes that only happens when nearly every gap is
+    the same (float rounding included: 0.5 - 0.2 and 0.7 - 0.4 differ in the last bit), which
+    is not proof of the gap."""
+    return hi - lo < NO_SPREAD_WIDTH
+
+
 def compare_scores(
     a: list[float], b: list[float], paired: bool, names: tuple[str, str] = ("A", "B"),
     margin: float = 0.05, clusters: list | None = None,
@@ -449,6 +465,14 @@ def compare_scores(
         return Verdict("can't tell yet", d, (-1.0, 1.0), None, None, sentence)
     d, lo, hi, need = score_diff(a, b, paired, clusters)
     an, bn = names
+    n = na if paired else min(na, nb)
+    if no_spread(lo, hi) and n < NO_SPREAD_MIN:  # every gap the same: few don't prove it
+        sentence = (
+            f"Can't tell yet: mean score {an} {ma:.2f} vs {bn} {mb:.2f}; the scores have no "
+            f"spread, so {n} episodes can't settle it (at least {NO_SPREAD_MIN} per policy are "
+            "needed)."
+        )
+        return Verdict("can't tell yet", d, (lo, hi), None, None, sentence)
     pts = f"{abs(d) * 100:.0f} points of mean score"
     ci = f"95% interval {signed_points(lo)} to {signed_points(hi)} points"
     if lo > 0:
