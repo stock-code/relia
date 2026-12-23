@@ -6,10 +6,12 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-black)
 [![reliarobotics.com](https://img.shields.io/badge/site-reliarobotics.com-black)](https://reliarobotics.com)
 
-relia is a command-line tool for people training robot policies with
-[LeRobot](https://github.com/huggingface/lerobot). It catches setup mistakes before you spend
-a run, and it tells you whether a new policy is really better than the old one, with error bars,
-instead of leaving you to guess from a handful of trials.
+relia is a command-line tool for people training and evaluating robot policies. It catches
+setup mistakes before you spend a run, and it tells you whether a new policy is really better
+than the old one, with error bars, instead of leaving you to guess from a handful of trials. It
+reads [LeRobot](https://github.com/huggingface/lerobot), OpenPI and Isaac-GR00T datasets, probes
+their policy servers, and judges evaluation results from `lerobot-eval`, inspect-robots, AI2
+vla-evaluation-harness and NVIDIA IsaacLab-Arena directly.
 
 [![The report relia demo writes, on synthetic data](https://raw.githubusercontent.com/stock-code/relia/main/docs/assets/demo-report.png)](https://reliarobotics.com/demo/report)
 
@@ -100,10 +102,23 @@ For that command it finds two problems, each with the flag that fixes it. More:
 [dataset and eval checks](https://github.com/stock-code/relia/blob/main/docs/commands.md#audit-datasets-and-eval-commands).
 
 **3. Check a dataset before you train.** Reads only the dataset's metadata, from the Hugging
-Face Hub or a local folder, and flags known problems such as a feature that never varies:
+Face Hub or a local folder, and flags known problems such as a feature that never varies. It
+reads a LeRobot dataset, an OpenPI `norm_stats.json`, or an Isaac-GR00T `meta/stats.json` +
+`meta/modality.json`:
 
 ```bash
 relia check-demos lerobot/svla_so101_pickplace --stats-only
+```
+
+**Check a policy server before a session.** `relia check-server` calls a running server
+(HTTP, OpenPI's websocket or Isaac-GR00T's ZMQ) and fails when its round trip misses the chunk
+deadline, its actions are NaN or change shape, or they fall outside the training data's action
+range (`--stats`). `--markdown` prints a card to paste into an issue. The websocket and ZMQ
+clients need the `server` extra (`uv tool install "relia-robotics[server]"`):
+
+```bash
+relia check-server ws://<host>:8000 --fps 15 --chunk-size 10 \
+  --stats lerobot/svla_so101_pickplace --markdown
 ```
 
 **4. Check the robot hasn't changed since you recorded the demos** (SO-101 or another LeRobot
@@ -145,7 +160,8 @@ commands, moved objects and more, and labels each failure by how far the robot g
 [simulator commands](https://github.com/stock-code/relia/blob/main/docs/commands.md#evaluate-and-stress-test).
 
 Or skip installing: drop a `lerobot-eval` results file into
-[reliarobotics.com/check](https://reliarobotics.com/check/), work out how many trials a
+[reliarobotics.com/check](https://reliarobotics.com/check/), audit a dataset's normalization
+stats at [reliarobotics.com/audit](https://reliarobotics.com/audit/), work out how many trials a
 comparison needs with the [calculator](https://reliarobotics.com/calculator/), or open the
 [sample report](https://reliarobotics.com/demo/report).
 
@@ -171,7 +187,8 @@ On PyPI as `relia-robotics`. Pre-run checks: `guard` (calibration, camera view, 
 inputs, eval command, policy server), `check-demos --stats-only` (LeRobot, OpenPI and GR00T stats), `check-eval`
 and `check-server` (a remote policy server's latency and outputs). Judges `lerobot-eval` output
 from any benchmark (LIBERO: 2,400 SmolVLA episodes), inspect-robots logs (also as an inspect-robots
-analyzer) and CSVs. Runs ALOHA (ACT, SmolVLA), PushT (Diffusion) and a simulated SO-101 itself.
+analyzer), AI2 vla-evaluation-harness recordings, IsaacLab-Arena results (with partial credit)
+and CSVs. Runs ALOHA (ACT, SmolVLA), PushT (Diffusion) and a simulated SO-101 itself.
 Results: [docs/findings.md](https://github.com/stock-code/relia/blob/main/docs/findings.md). Decisions: `docs/adr/`. Head to head with
 `lerobot-eval`: `docs/competitive-benchmark.md`.
 
