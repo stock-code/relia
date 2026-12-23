@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from test_report_combine import cell_dir, stress_cells
 
+GATE_TABLE = "| Cell | Current | Candidate | Change (family-wise CI) | Verdict |"
 SCRIPT = Path(__file__).parent.parent / "scripts" / "action_gate.sh"
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -35,7 +36,8 @@ def test_one_path_per_side_gates_as_before(tmp_path):
     b = cell_dir(tmp_path / "b", "baseline", "act_v2", n=200)
     rc, log, out, summary = run(tmp_path, str(a), str(b))
     assert rc == 0, log
-    assert "verdict=pass" in out and "1 cells" in summary
+    assert "verdict=pass" in out and "### relia gate: PASS" in summary
+    assert summary.count("| baseline |") == 1
 
 
 def test_one_path_per_line_with_globs_gates_every_cell(tmp_path):
@@ -45,7 +47,7 @@ def test_one_path_per_line_with_globs_gates_every_cell(tmp_path):
         tmp_path, "a/*/act/episodes.jsonl\n", "b/baseline/act_v2\n b/shift*/act_v2 "
     )
     assert rc == 1, log
-    assert "verdict=regressed" in out and "3 cells" in summary
+    assert "verdict=regressed" in out and "hold for all 3 cells at once" in summary
 
 
 def test_an_input_error_is_an_error_not_a_regression(tmp_path):
@@ -91,14 +93,16 @@ def test_the_summary_is_a_markdown_table_on_pass_and_regression(tmp_path):
     b = cell_dir(tmp_path / "b", "baseline", "act_v2", n=200)
     rc, log, out, summary = run(tmp_path, str(a), str(b))
     assert rc == 0, log
-    assert "| Policy |" in summary and "95% interval" in summary and "PASS" in summary
-    md = _outputs(out)["markdown"]
-    assert "| Policy |" in md and "PASS" in md
+    assert GATE_TABLE in summary and "| Policy |" in summary and "95% interval" in summary
+    assert "```" not in summary, "the verdict is a table, not a code dump"
+    assert _outputs(out)["markdown"] == summary.rstrip("\n")
+    assert "### relia gate: PASS" in log and "| baseline |" in log  # the job log has it too
     stress_cells(tmp_path / "c", "act", drop=(0.88, 0.85))
     stress_cells(tmp_path / "d", "act_v2", drop=(0.88, 0.1))
     rc, log, out, summary = run(tmp_path, "c/*/act/episodes.jsonl", "d/*/act_v2/episodes.jsonl")
     assert rc == 1, log
-    assert "FAIL" in summary and "| act |" in summary and "| act_v2 |" in summary
+    assert "### relia gate: REGRESSION" in summary and "| REGRESSION |" in summary
+    assert "| act |" in summary and "| act_v2 |" in summary
     assert _outputs(out)["verdict"] == "regressed"
 
 
@@ -106,7 +110,8 @@ def test_an_error_summary_shows_the_error_and_no_table(tmp_path):
     a = cell_dir(tmp_path / "a", "baseline", "act", n=200)
     rc, log, out, summary = run(tmp_path, str(a), "no_such_run")
     assert rc == 2, log
-    assert "no rows" in summary and "| Policy |" not in summary
+    assert "no rows" in summary and "| Policy |" not in summary and GATE_TABLE not in summary
+    assert summary.startswith("### relia gate: error\n") and "```" in summary
     got = _outputs(out)
     assert got["verdict"] == "error" and "no rows" in got["markdown"]
 
@@ -156,7 +161,7 @@ def test_metric_score_gates_isaaclab_arena_output_and_its_tables_show_mean_score
     assert rc == 0 and "verdict=pass" in out, log  # success alone: all succeeded
     rc, log, out, summary = run(tmp_path, str(a), str(b), metric="score")
     assert rc == 1 and "verdict=regressed" in out, log
-    assert "the tables below compare mean scores" in summary
+    assert "| Metric | mean score |" in summary and "| REGRESSION |" in summary
     assert summary.count("| Mean score (baseline) |") == 2  # both sides, on score
 
 
@@ -165,3 +170,42 @@ def test_an_unknown_metric_is_an_error_not_a_verdict(tmp_path):
     rc, _, out, summary = run(tmp_path, str(a), str(a), metric="reward")
     assert rc == 2 and "verdict=error" in out
     assert "success or score" in summary and "| Policy |" not in summary
+
+
+def test_the_summary_is_one_report_under_one_heading(tmp_path):
+    a = cell_dir(tmp_path / "a", "baseline", "act", n=200)
+    b = cell_dir(tmp_path / "b", "baseline", "act_v2", n=200)
+    _, _, _, summary = run(tmp_path, str(a), str(b))
+    heads = [x for x in summary.splitlines() if x.startswith("#")]
+    assert heads == ["### relia gate: PASS", "#### Current", "#### Candidate"]
+    assert "The change's interval is at 95%" in summary  # one cell: no "all 1 cell"
+
+
+def test_a_note_about_how_the_runs_pair_reaches_the_summary(tmp_path):
+    # lerobot-eval output with no seeds: relia pairs by order and says so on stderr
+    import json
+
+    for side in ("a", "b"):
+        (tmp_path / side).mkdir()
+        ok = [True, False] * 20
+        metrics = {"successes": ok, "max_rewards": ok, "sum_rewards": ok}
+        got = {"per_task": [{"task_group": "g", "task_id": 0, "metrics": metrics}]}
+        (tmp_path / side / "eval_info.json").write_text(json.dumps(got))
+    rc, log, _, summary = run(tmp_path, "a", "b")
+    assert rc == 0, log
+    assert summary.count("- a: lerobot-eval recorded no seeds") == 1 and "note:" not in summary
+
+
+def test_a_gate_that_dies_without_a_verdict_is_an_error(tmp_path):
+    # python exits 1 when it can't even start relia: that is not a measured regression
+    fake = tmp_path / "bin" / "relia"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\necho 'ModuleNotFoundError: numpy' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    out = tmp_path / "o.txt"
+    env = {**os.environ, "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
+           "MAIN": "a", "CANDIDATE": "b", "GITHUB_OUTPUT": str(out)}  # fmt: skip
+    p = subprocess.run(["bash", str(SCRIPT)], env=env, cwd=tmp_path, capture_output=True, text=True)
+    got = _outputs(out.read_text())
+    assert p.returncode == 2 and got["verdict"] == "error"
+    assert "ModuleNotFoundError" in got["markdown"] and "ModuleNotFoundError" in p.stdout

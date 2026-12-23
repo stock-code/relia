@@ -91,11 +91,11 @@ clear regression ([action.yml](../action.yml)):
 `main` and `candidate` take what `relia gate` reads: relia rows, a lerobot-eval output, an
 inspect-robots log, a vla-evaluation-harness `.sqlite` or `*_aggregate.json`, an IsaacLab-Arena
 results folder, or a per-episode CSV. For per-cell `relia pick` folders, give one path or glob per
-line; the `verdict` output is `error` on bad input, an unknown `metric` included. The job's step summary (and the `markdown` output) shows the verdict and,
-on pass or regressed, a table of both runs' success rates with 95% intervals from
+line; the `verdict` output is `error` on bad input, an unknown `metric` included. The job's
+step summary (and the `markdown` output) shows the `relia gate --markdown` card (a table of each
+cell's change and verdict) and, for each run, a table of its success rates with 95% intervals from
 `relia report --markdown`; on bad input it shows the error, never a table. With `metric: score`
-the verdict lines and the tables show mean scores with 95% intervals (`relia report --metric
-score`). It needs no token.
+the tables show mean scores. It needs no token.
 
 ## Real robot (SO-101)
 
