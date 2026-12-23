@@ -36,12 +36,15 @@ def _decode(obj):
     return obj
 
 
-def _groot_server(get_action, raw=None, token=None):
+def _groot_server(get_action, raw=None, token=None, port=None):
     """A local GR00T-style PolicyServer: ping, get_modality_config, get_action. get_action(obs,
     i) -> the reply object; raw(i) -> bytes sent as-is instead (for hostile payloads)."""
     ctx = zmq.Context()
     sock = ctx.socket(zmq.REP)
-    port = sock.bind_to_random_port("tcp://127.0.0.1")
+    if port is None:
+        port = sock.bind_to_random_port("tcp://127.0.0.1")
+    else:
+        sock.bind(f"tcp://127.0.0.1:{port}")
     stop = threading.Event()
     calls = {"n": 0}
 

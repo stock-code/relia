@@ -14,7 +14,7 @@ from relia.checks import server_check
 from relia.cli import main
 
 
-def _http_server(behave):
+def _http_server(behave, port=0):
     """A local HTTP policy server; behave(obs, call_index) -> (status, body dict or str)."""
     calls = {"n": 0}
 
@@ -33,7 +33,7 @@ def _http_server(behave):
         def log_message(self, *a):
             pass
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/act"
 

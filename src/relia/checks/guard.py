@@ -93,6 +93,7 @@ def _server(args) -> dict:
             args.server, n=args.server_n, warmup=2, obs=obs, timeout=args.server_timeout,
             deadline_ms=args.server_settings[0], sensitivity=True,
             bounds=getattr(args, "server_bounds", None),
+            wait=getattr(args, "server_wait", None) or 0.0,
         )  # fmt: skip
     except sc.ServerError as exc:
         raise ValueError("--server " + sc.failure(args.server, exc, obs, "server-")) from None

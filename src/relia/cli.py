@@ -716,7 +716,8 @@ def cmd_guard(args) -> int:
     server_opts = [f for f, v in (("--fps", args.fps), ("--chunk-size", args.chunk_size),
                                   ("--deadline-ms", args.deadline_ms),
                                   ("--server-obs", args.server_obs),
-                                  ("--server-stats", args.server_stats))
+                                  ("--server-stats", args.server_stats),
+                                  ("--server-wait", args.server_wait))
                    if v is not None]  # fmt: skip
     if args.server:
         from relia.checks import server_check
@@ -725,6 +726,7 @@ def cmd_guard(args) -> int:
             args.server_settings = server_check.settings(
                 args.server, args.server_n, 0, args.fps, args.chunk_size, args.deadline_ms,
                 args.server_timeout, args.server_obs, prefix="server-",
+                wait=args.server_wait or 0.0,
             )  # fmt: skip
             args.server_bounds = (
                 _stats_bounds(args.server_stats, "--server-stats") if args.server_stats else None
@@ -1944,7 +1946,7 @@ def cmd_check_server(args) -> int:
     try:
         deadline, obs = server_check.settings(
             args.url, args.n, args.warmup, args.fps, args.chunk_size, args.deadline_ms,
-            args.timeout, args.obs,
+            args.timeout, args.obs, wait=args.wait,
         )  # fmt: skip
         bounds = _stats_bounds(args.stats, "--stats") if args.stats else None
         if args.stats_margin < 0:
@@ -1955,7 +1957,7 @@ def cmd_check_server(args) -> int:
         rep = server_check.run(
             args.url, n=args.n, warmup=args.warmup, obs=obs, timeout=args.timeout,
             deadline_ms=deadline, sensitivity=not args.no_sensitivity, bounds=bounds,
-            margin=args.stats_margin,
+            margin=args.stats_margin, wait=args.wait,
         )  # fmt: skip
     except server_check.ServerError as exc:
         return bad(server_check.failure(args.url, exc, obs))
@@ -2847,6 +2849,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     cs.add_argument("--timeout", type=float, default=10.0, help="seconds per call (default 10)")
     cs.add_argument(
+        "--wait",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="keep trying this long while nothing answers yet (a server loading its weights); "
+        "not counted in the latency; an answer such as HTTP 401 or 400 fails at once (default 0)",
+    )
+    cs.add_argument(
         "--no-sensitivity",
         action="store_true",
         help="don't fail when every input gets the same actions",
@@ -3043,6 +3053,13 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--server-n", type=int, default=10, help="--server: timed calls (default 10)")
     gd.add_argument(
         "--server-timeout", type=float, default=10.0, help="--server: seconds per call (default 10)"
+    )
+    gd.add_argument(
+        "--server-wait",
+        type=float,
+        metavar="SECONDS",
+        help="--server: keep trying this long while the server is still starting, as "
+        "check-server --wait (default 0)",
     )
     gd.add_argument(
         "--save-ref",
