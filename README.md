@@ -90,6 +90,8 @@ relia compare runs/old runs/new
 In another repository's CI, the [GitHub Action](https://github.com/stock-code/relia/blob/main/action.yml) (`uses: stock-code/relia@main`)
 runs `relia gate` on two result files or evaluation outputs, on success or (`metric: score`) on
 mean partial credit. More: [comparing, ranking and gating](https://github.com/stock-code/relia/blob/main/docs/commands.md#compare-rank-and-gate-in-ci).
+Before a training job, `uses: stock-code/relia/actions/audit-datasets@main` checks datasets'
+normalization stats the same way ([action](https://github.com/stock-code/relia/blob/main/actions/audit-datasets/action.yml)).
 
 **2. Check an eval command before you run it.** relia knows setup mistakes that silently ruin
 `lerobot-eval` runs, such as a camera resolution the checkpoint wasn't trained on:
