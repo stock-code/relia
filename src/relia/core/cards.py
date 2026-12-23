@@ -297,9 +297,11 @@ def gate_card(d: dict, code: int) -> str:
             verdict += ": " + line.split("; ", 1)[1]
         out.append(f"| {cell(c['cell'])} | {cur} | {new} | {change} | {cell(verdict)} |")
     n = len(d["cells"])
-    lines = [f"Intervals hold for all {n} cell{'s' if n != 1 else ''} at once (family-wise "
-             f"{1 - d['alpha']:.0%}); the build fails only on a cell whose whole interval is "
-             "below zero."]  # fmt: skip
+    level = f"{1 - d['alpha']:.0%}"
+    lines = [f"Intervals hold for all {n} cells at once (family-wise {level}); the build fails "
+             "only on a cell whose whole interval is below zero." if n != 1 else
+             f"The change's interval is at {level}; the build fails only when all of it is below "
+             "zero."]  # fmt: skip
     if score:
         lines.append("Mean score is partial credit, 0 to 1 (success as 1/0 where a row has none).")
     if d.get("setup_unrecorded"):

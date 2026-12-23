@@ -111,7 +111,7 @@ jobs:
           test "${{ steps.arena_success.outputs.verdict }}" = pass
           test "${{ steps.arena_score.outputs.verdict }}" = regressed
           test "${{ steps.arena_score.outcome }}" = failure
-          grep -q "mean score" <<< "$SCORE"
+          grep -q "| Metric | mean score |" <<< "$SCORE"
           grep -q "| Mean score (baseline) |" <<< "$SCORE"
       - name: the markdown output has the rates table on a verdict and the error otherwise
         env:
@@ -119,9 +119,10 @@ jobs:
           WORSE: ${{ steps.worse.outputs.markdown }}
           TYPO: ${{ steps.typo.outputs.markdown }}
         run: |
-          grep -q "relia gate: pass" <<< "$SAME" && grep -q "| Policy |" <<< "$SAME"
-          grep -q "relia gate: regressed" <<< "$WORSE" && grep -q "95% interval" <<< "$WORSE"
-          grep -q "relia gate: error" <<< "$TYPO" && ! grep -q "| Policy |" <<< "$TYPO"
+          grep -q "### relia gate: PASS" <<< "$SAME" && grep -q "| Policy |" <<< "$SAME"
+          grep -q "### relia gate: REGRESSION" <<< "$WORSE" && grep -q "95% interval" <<< "$WORSE"
+          grep -q "| Cell | Current | Candidate |" <<< "$WORSE" && ! grep -q '```' <<< "$WORSE"
+          grep -q "### relia gate: error" <<< "$TYPO" && ! grep -q "| Policy |" <<< "$TYPO"
       - run: python scripts/example_datasets.py datasets
       - id: audit_clean
         uses: ./actions/audit-datasets

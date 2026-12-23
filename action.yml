@@ -31,9 +31,9 @@ outputs:
     value: ${{ steps.gate.outputs.verdict }}
   markdown:
     description: >
-      the verdict and, on pass or regressed, a table of both runs' success rates with 95%
-      intervals (relia report --markdown; with metric score the verdict lines carry the mean
-      scores); also written to the job's step summary
+      on pass or regressed, the verdict as a table of each cell's change (relia gate --markdown)
+      and a table of each run's success rate or mean score with its 95% interval (relia report
+      --markdown); on error, the message; also written to the job's step summary
     value: ${{ steps.gate.outputs.markdown }}
 runs:
   using: composite
