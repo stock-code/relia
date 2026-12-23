@@ -1,4 +1,5 @@
-"""Paste-ready Markdown cards for check-demos, check-eval, check-server and guard (`--markdown`).
+"""Paste-ready Markdown cards for check-demos, check-eval, check-server, guard, compare and rank
+(`--markdown`).
 
 Each card is drawn from the same report the command prints with `--json`, so the two never
 disagree; the caller scrubs the server token from the finished text."""
@@ -160,3 +161,113 @@ def guard_card(d: dict, code: int) -> str:
             body = [line.replace("```", "'''") for line in c["lines"]]
             out += ["  ```text", *(f"  {line}" for line in body), "  ```"]
     return "\n".join(out)
+
+
+def _pts(lo: float, hi: float) -> str:
+    return f"{100 * lo:+.0f} to {100 * hi:+.0f} points"
+
+
+def _who(verdict: str, a: str, b: str) -> str:
+    return {"B better": f"{b} better", "A better": f"{a} better"}.get(verdict, verdict)
+
+
+def _cell_name(d: dict) -> str:
+    return "baseline" if d["axis"] == "baseline" else f"{d['axis']} {d['severity']:g}"
+
+
+def _fallback(d: dict) -> list[str]:
+    fb = d.get("score_fallback") or {}
+    return [
+        f"{n} of {run}'s rows record no score: they count as 1 for a success and 0 for a failure."
+        for run, n in ((d["run_a"], fb.get("a", 0)), (d["run_b"], fb.get("b", 0)))
+        if n
+    ]
+
+
+def _tail(d: dict, lines: list) -> list[str]:
+    out = [cell(x) for x in lines if x]
+    if d.get("setup_differs"):
+        out.append("Setup differs: " + cell("; ".join(d["setup_differs"])))
+    out += [cell(n) for n in d.get("notices") or []]
+    return [x for line in out for x in ("", line)]  # one paragraph each
+
+
+def compare_card(d: dict, code: int) -> str:
+    """relia compare's verdict: one cell (success or mean score), --by-task or --sequential."""
+    a, b = d["run_a"], d["run_b"]
+    if d.get("mode") == "by_task":
+        out = [f"### relia compare: {cell(b)} vs {cell(a)} by task", "",
+               f"| Task | {cell(a)} | {cell(b)} | Change (95% CI) | Verdict |",
+               "|---|---|---|---|---|"]  # fmt: skip
+        for t in d["tasks"]:
+            out.append(f"| {cell(t['task'])} | {t['k_a']}/{t['n']} | {t['k_b']}/{t['n']} | "
+                       f"{_pts(*t['diff_ci'])} | {cell(_who(t['verdict'], a, b))} |")  # fmt: skip
+        n = len(d["tasks"])
+        out += ["", f"Intervals hold for all {n} task{'s' if n != 1 else ''} at once (Bonferroni)."]
+        return "\n".join(out + _tail(d, []))
+    metric = d.get("metric", "success")
+    on = "mean score" if metric == "score" else "success"
+    if d.get("mode") == "sequential":
+        rows = [("Cell", _cell_name(d)), ("Metric", on),
+                ("Pairs", f"{d['pairs_used']} of {d['pairs_total']}"),
+                ("Stopped at", d["stopped_at"] if d["stopped_at"] else "did not stop"),
+                ("E-value", f"{d['e_value']:.3g}")]  # fmt: skip
+        out = [f"### relia compare: {cell(_who(d['verdict'], a, b))} (sequential, anytime-valid)",
+               "", *_table(rows), "", cell(d["sentence"])]  # fmt: skip
+        return "\n".join(out + _tail(d, [d.get("repeat_note"), *_fallback(d)]))
+    if metric == "score":
+        rows = [(a, f"mean {d['mean_a']:.3f} (n={d['n_a']})"),
+                (b, f"mean {d['mean_b']:.3f} (n={d['n_b']})")]  # fmt: skip
+        change = f"{d['diff']:+.3f} ({d['diff_ci'][0]:+.3f} to {d['diff_ci'][1]:+.3f}, 95%)"
+    else:
+        rows = [(a, _pct(d["k_a"], d["n_a"], d["ci_a"])), (b, _pct(d["k_b"], d["n_b"], d["ci_b"]))]
+        lo, hi = d["diff_ci"]
+        change = f"{100 * d['diff']:+.0f} points ({100 * lo:+.0f} to {100 * hi:+.0f}, 95%)"
+    rows = [("Cell", _cell_name(d)), ("Metric", on), *rows, (f"Change ({b} − {a})", change),
+            ("Paired", "yes" if d["paired"] else "no")]  # fmt: skip
+    if d.get("episodes_needed"):
+        rows.append(("More episodes to settle", f"about {d['episodes_needed']} each"))
+    out = [f"### relia compare: {cell(_who(d['verdict'], a, b))}", "", *_table(rows), "",
+           cell(d["sentence"])]  # fmt: skip
+    more = [d.get("pairing")]
+    if s := d.get("sim_to_real"):
+        more.append(
+            f"Sim-to-real: of {s['placements']} placements, {s['sim']} succeeded in sim and "
+            f"{s['arm']} on the arm; {s['both']} in both, {s['only_sim']} only in sim, "
+            f"{s['only_arm']} only on the arm."
+        )
+    return "\n".join(out + _tail(d, [*more, *_fallback(d)]))
+
+
+def rank_card(d: dict, code: int) -> str:
+    """relia rank's leaderboard: rank ranges and which gaps are real."""
+    score = d.get("metric") == "score"
+    out = [f"### relia rank: {len(d['rows'])} policies on {'mean score' if score else 'success'}",
+           "", f"| Rank | Policy | {'Mean score' if score else 'Success rate'} (95% CI) | n | "
+           "Rank range | Gap to next |", "|---|---|---|---|---|---|"]  # fmt: skip
+    for r in d["rows"]:
+        lo, hi = r["rank_range"]
+        gap = "" if r["separated"] is None else ("clear" if r["separated"] else "not clear")
+        if r["gap_ci"]:
+            gap += f" ({r['gap_ci'][0]:+.2f} to {r['gap_ci'][1]:+.2f})"
+        where = lo if lo == hi else f"{lo}-{hi}"
+        out.append(f"| {r['rank']} | {cell(r['policy'])} | {r['mean']:.2f} ({r['ci'][0]:.2f} to "
+                   f"{r['ci'][1]:.2f}) | {r['n']} | {where} | {gap} |")  # fmt: skip
+    lines = [f"Clearly ahead of the next one: {d['clearly_ahead']} of {d['total_pairs']} "
+             "(each pair at 95% on its own)."]  # fmt: skip
+    if d["paired"] and d.get("seeds_assumed"):
+        lines.append("Resampled by episode order (paired): a run recorded no seeds, so this "
+                     "assumes every run used the same lerobot-eval --seed.")  # fmt: skip
+    elif d["paired"]:
+        lines.append("Resampled by shared slots (paired).")
+    else:
+        lines.append("Trials resampled per policy within each task; assumes they are independent "
+                     "(rig or day effects would widen these).")  # fmt: skip
+    if score:
+        lines.append("Mean score is partial credit, 0 to 1 (success as 1/0 where a row has none).")
+    if not d["same_groups"]:
+        lines.append("Policies ran different tasks: their means are not comparable.")
+    if d.get("skipped"):
+        lines.append(f"Skipped {d['skipped']} rows with no score.")
+    lines += d.get("score_notes") or []
+    return "\n".join(out + _tail({"notices": d.get("notices")}, lines))

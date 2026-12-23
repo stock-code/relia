@@ -58,11 +58,13 @@ the error, and goes to the job's step summary too.
 relia demo --out runs/demo   # no data yet: two synthetic runs, their compare and gate verdict and a report in seconds (no GPU, no torch)
 relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says if paired; --shared pairs on the seeds both share
 relia compare runs/a runs/b --metric score   # partial credit: mean score in [0, 1] per row (a CSV score column, an inspect-robots progress scorer); rows without one count success as 1/0, and it says how many; --sequential works on scores too
+relia compare runs/a runs/b --markdown   # the verdict as a paste-ready card for a PR, issue or model card: both rates with 95% intervals, the change, pairing; also with --by-task (a Task | Run A | Run B | Change | Verdict table), --sequential and --metric score; same exit codes; not with --json (exit 2)
 relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit 1 on a clear regression
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
 relia gate arena_main/ arena_pr/ --metric score   # gate on mean partial credit in [0, 1] (IsaacLab-Arena's progress.overall_score, a scorer's value): fails when a cell's family-wise interval of the mean score change is below zero; rows without a score count by success, a side with none is exit 2
 relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also evaluation outputs (relia rank ckpt20k/ ckpt40k/ ckpt60k/) or one scores CSV (--policy-col, --score-col)
 relia rank arena_a/ arena_b/ arena_c/ --metric score   # rank on mean partial credit in [0, 1] (IsaacLab-Arena's progress.overall_score, a CSV score column); rows without a score count 1/0 by success, with a note; a policy with none is exit 2; not with a scores CSV (--score-col picks its column)
+relia rank runs/*/episodes.jsonl --markdown   # the ranking as a paste-ready table: Rank | Policy | rate or mean score (95% CI) | n | Rank range | Gap to next, with the pairing and different-tasks notes; CSV mode and --metric score too; not with --json (exit 2)
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
 relia drift arena_out/ --baseline runs/accepted --metric score   # the same on mean partial credit in [0, 1] (IsaacLab-Arena progress): catches progress falling while every episode still succeeds; --baseline-rate is then a mean score; a run with no score is exit 2, and so is a baseline whose scores have no spread below 30 episodes
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
