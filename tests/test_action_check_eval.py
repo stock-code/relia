@@ -80,6 +80,34 @@ def test_a_command_over_several_lines_reads_as_the_shell_would(tmp_path):
     assert got["verdict"] == "traps"
 
 
+@pytest.mark.parametrize("sep", [" \\ ", "\\ ", " \\  \n  "])
+def test_backslashes_folded_into_one_line_drop_no_flag(tmp_path, sep):
+    """A YAML >- block turns backslash-newline into backslash-space, which quotes the space."""
+    rc, log, got = run(tmp_path, TRAP.replace(" --", sep + "--"))
+    assert rc == 1, log
+    assert got["verdict"] == "traps" and "| Env | libero |" in got["markdown"]
+
+
+FIX = "--env.observation_height=256 --env.observation_width=256"
+
+
+@pytest.mark.parametrize("comment", [f"\n  # it's off: {FIX}", f"\n#{FIX}\n", f"  # {FIX}"])
+def test_flags_in_a_comment_do_not_count(tmp_path, comment):
+    rc, log, got = run(tmp_path, TRAP + comment)
+    assert rc == 1, log
+    assert "lerobot #5185" in got["markdown"]
+    assert "lerobot #5185" not in run(tmp_path, f"{TRAP} {FIX}")[2]["markdown"]  # given for real
+
+
+def test_a_hash_or_an_escaped_space_inside_a_value_is_kept(tmp_path):
+    (tmp_path / "ckpt" / "act_aloha").mkdir(parents=True)
+    (tmp_path / "my act").symlink_to(tmp_path / "ckpt" / "act_aloha")
+    cmd = CLEAN.replace("ckpt/act_aloha", "my\\ act") + ' --env.instruction="pick #3 --now"'
+    rc, log, got = run(tmp_path, cmd)
+    assert rc == 0, log
+    assert "| Policy | my act |" in got["markdown"]
+
+
 def test_flags_alone_are_a_command_not_an_option_of_relia(tmp_path):
     rc, log, got = run(tmp_path, TRAP.removeprefix("lerobot-eval "))
     assert rc == 1, log
@@ -98,9 +126,15 @@ def test_what_relia_cannot_check_is_an_error(tmp_path, command):
 
 def test_two_commands_are_refused_not_merged_into_the_last_one(tmp_path):
     """check-eval keeps the last value of a repeated flag: the trap in the first would be lost."""
-    rc, log, got = run(tmp_path, f"{TRAP}\n{CLEAN}")
-    is_error(rc, log, got)
-    assert "one command" in got["markdown"]
+    q = "'--policy.path="
+    quoted = [c.replace("--policy.path=", q).replace(" --env.type", "' --env.type")
+              for c in (TRAP, CLEAN)]  # fmt: skip
+    spaced = [c.replace("--policy.path=", '"--policy.path" ') for c in (TRAP, CLEAN)]
+    for i, pair in enumerate(([TRAP, CLEAN], quoted, spaced)):
+        rc, log, got = run(tmp_path / str(i), "\n".join(pair))
+        is_error(rc, log, got)
+        assert "one command" in got["markdown"]
+        assert run(tmp_path / str(i), pair[1])[2]["verdict"] == "pass"  # one alone is fine
 
 
 def test_an_unknown_strict_value_is_an_error(tmp_path):

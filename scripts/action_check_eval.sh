@@ -9,10 +9,17 @@ set -o pipefail  # bash 3 too (macOS)
 
 command=${COMMAND:-}
 command=${command//$'\r'/}
+# comments are not flags: a whole line, or the end of one unless a quote follows the #
+command=$(sed -E -e "s/^[[:blank:]]*#.*//" -e "s/[[:blank:]]#[^\"']*\$//" <<< "$command")
 command=${command//\\$'\n'/ }  # a line continuation, as the shell reads it
+# a folded YAML block (>-) makes it backslash-space, which would glue the next flag to a space
+command=$(sed -E -e 's/(^|[[:space:]])\\([[:blank:]]|$)/\1 /g' -e 's/\\[[:blank:]]+--/ --/g' \
+  <<< "$command")
 strict=${STRICT:-true}
 # check-eval keeps the last value of a repeated flag, so a second command would hide the first
-policies=$(grep -oE '(^|[[:space:]])--(policy\.path|model\.repo_or_path)([=[:space:]]|$)' \
+# (the flag may be quoted: "--policy.path=x")
+q="[\"']?"
+policies=$(grep -oE "(^|[[:space:]])$q--(policy\.path|model\.repo_or_path)$q([=[:space:]]|\$)" \
   <<< "$command" | wc -l)
 
 card=$(mktemp) err=$(mktemp) md=$(mktemp)  # not in the checkout: the consumer's files stay
