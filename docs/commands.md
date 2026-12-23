@@ -23,6 +23,7 @@ relia check-demos <groot_dataset> --stats-only  # an Isaac-GR00T meta/stats.json
 relia check-demos https://huggingface.co/datasets/<owner>/<name> --stats-only  # a pasted Hub link works wherever a Hub id does (also /tree/<revision>; check-eval takes https://huggingface.co/<owner>/<name> and says lerobot needs the id); a Hub dataset with meta/modality.json is read as GR00T; any other host, a user, a port or '..' exits 2 before any request
 relia check-demos <dataset> <dataset> ... --stats-only  # a training mixture (LeRobot, OpenPI and GR00T mixed): one summary, a Dataset | Format | Status | Findings table with --markdown, {"datasets": [...]} with --json; exit 2 if any input can't be read, 1 if any has a trap
 relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'  # known traps, before it runs; image size and camera checks know libero, aloha, pusht, metaworld (renders 480x480 whatever is asked, lerobot #5830) and robocasa (256x256, cameras from --env.camera_name)
+relia check-eval '<lerobot-eval command>' --markdown  # the same check as a paste-ready card for a PR or issue: policy, env, each trap with its lerobot issue link, notes apart; exit codes as above (--strict exits 1 on a trap)
 relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report
 relia import logs/run.json --name pi05_arm --out runs/pi05_arm   # an inspect-robots EvalLog (real or sim)
