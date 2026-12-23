@@ -615,7 +615,7 @@ def cmd_drift(args) -> int:
             return bad(f"--baseline-rate must be strictly between 0 and 1, got {p0}")
     if score:
         vals = [score_of(e) for e in rows]
-        d = drift.monitor_scores(vals, p0, args.alpha)
+        d = drift.monitor_scores(vals, p0, args.alpha, successes=[e.success for e in rows])
     else:
         d = drift.monitor([e.success for e in rows], p0, args.alpha)
     notes = notices([rows]) if rows else []

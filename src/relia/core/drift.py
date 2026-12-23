@@ -76,12 +76,18 @@ def baseline_from(k: int, n: int) -> float:
 
 
 def monitor_scores(
-    scores: list[float], baseline: float, alpha: float = 0.05, grid: int = 99
-) -> Drift:
+    scores: list[float], baseline: float, alpha: float = 0.05, grid: int = 99,
+    successes: list[bool] | None = None,
+) -> Drift:  # fmt: skip
     """`monitor` on partial credit: alarm the first time the evidence that the mean score is
     below `baseline` passes 1/alpha, checked after every episode. The evidence is the mean
     wealth of bettors staking lam_j = j / (grid + 1) / (1 - baseline) against the baseline,
-    so no bet can lose everything on a score of 1."""
+    so no bet can lose everything on a score of 1. `successes`, each episode's success flag,
+    only fills the Drift's success count (a score of 1 is not a success, nor the reverse);
+    without it that count is the episodes that scored 1."""
+    if successes is not None and len(successes) != len(scores):
+        raise ValueError("one success flag per score")
+    flags = successes if successes is not None else [x == 1.0 for x in scores]
     if not 0 < baseline < 1:
         raise ValueError("the baseline mean score must be strictly between 0 and 1")
     if any(not 0.0 <= x <= 1.0 for x in scores):
@@ -92,7 +98,7 @@ def monitor_scores(
     log_e, total, succ = 0.0, 0.0, 0
     for n, x in enumerate(scores, 1):
         total += x
-        succ += x == 1.0
+        succ += bool(flags[n - 1])
         log_w += np.log1p(lam * (baseline - x))
         top = float(log_w.max())
         log_e = top + math.log(float(np.exp(log_w - top).mean()))

@@ -135,3 +135,10 @@ def test_baseline_rate_is_a_mean_score_to_hold_under_score(tmp_path, capsys):
     now = _scored(tmp_path / "now", [0.5, 0.6, 0.4, 0.55] * 30)
     assert main(["drift", now, "--baseline-rate", "0.8", "--metric", "score"]) == 1
     assert "below the baseline 0.80" in capsys.readouterr().out
+
+
+def test_successes_and_rate_still_count_successes_under_score(tmp_path, capsys):
+    now = arena(tmp_path / "now", [0.85] * 60, 3)  # every episode succeeds, none scores 1
+    assert main(["drift", now, "--baseline-rate", "0.5", "--metric", "score", "--json"]) == 0
+    got = json.loads(capsys.readouterr().out)
+    assert got["successes"] == 60 and got["rate"] == 1.0 and got["n"] == 60
