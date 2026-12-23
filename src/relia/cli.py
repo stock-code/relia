@@ -1,4 +1,7 @@
-"""relia command line: run, report, compare, gate a change, review failure labels."""
+"""Reliability checks for robot policies.
+
+Before a run: audit the dataset, the eval command, the policy server and the robot's setup.
+After it: compare, rank and gate results with intervals."""
 
 from __future__ import annotations
 
@@ -2604,7 +2607,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     r.set_defaults(fn=cmd_run)
 
-    rep = sub.add_parser("report", help="one self-contained HTML report from one or more runs")
+    rep = sub.add_parser(
+        "report", help="one or more runs as one HTML report, Markdown card or JSON bundle"
+    )
     rep.add_argument("runs", nargs="+", help=ROWS_HELP)
     rep.add_argument("--out", help="HTML file to write (with --markdown: the card's file)")
     rep.add_argument(
@@ -2844,7 +2849,9 @@ def main(argv: list[str] | None = None) -> int:
     ck.set_defaults(fn=cmd_check)
 
     cd = sub.add_parser(
-        "check-demos", help="before training: contradictory demos, demos cut off mid-motion"
+        "check-demos",
+        help="before training: contradictory or cut-off demos; --stats-only: LeRobot, OpenPI or "
+        "GR00T normalization stats, no GPU",
     )
     cd.add_argument("root", help="a LeRobot dataset folder, or a Hub dataset id (owner/name)")
     cd.add_argument(
@@ -3013,7 +3020,9 @@ def main(argv: list[str] | None = None) -> int:
     re_.set_defaults(fn=cmd_race_eval)
 
     dr = sub.add_parser(
-        "drift", help="after deployment: alarm when the success rate drops below its baseline"
+        "drift",
+        help="after deployment: alarm when the success rate (or --metric score) drops below its "
+        "baseline",
     )
     dr.add_argument("rows", help="deployed episodes, in order: rows or an evaluation output")
     dr.add_argument("--baseline-rate", type=float, help="success rate to hold, e.g. 0.85")
@@ -3043,7 +3052,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cc = sub.add_parser(
         "check-calibration",
-        help="SO-101: does lerobot's calibration put the joint zeros where the simulator's are?",
+        help="SO-101: are the joint zeros where the simulator's are? --against, any arm: moved "
+        "since the demos were recorded?",
     )
     cc.add_argument(
         "calibration",

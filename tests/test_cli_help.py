@@ -72,3 +72,21 @@ def test_python_dash_m_relia_works_without_heavy_libraries():
             [sys.executable, "-m", "relia", "--help"], capture_output=True, text=True
         ).stdout
     )
+
+
+def test_help_names_what_each_command_does_today():
+    text = _help()
+    line = {c: re.search(rf"^    {c} +(.*)$", text, re.M).group(1)
+            for c in ("check-demos", "check-calibration", "drift", "report")}  # fmt: skip
+    for c, words in {
+        "check-demos": ("--stats-only", "LeRobot", "OpenPI", "GR00T"),
+        "check-calibration": ("SO-101", "--against", "any arm"),
+        "drift": ("success rate", "--metric score"),
+        "report": ("HTML", "Markdown", "JSON"),
+    }.items():
+        for w in words:
+            assert w in line[c], f"{c}: {w} is missing from: {line[c]}"
+        assert len(line[c]) <= 120, f"{c}: {len(line[c])} characters is not one crisp line"
+    intro = " ".join(text[: text.index("options:")].split())
+    for w in ("dataset", "eval command", "policy server", "compare", "gate"):
+        assert w in intro, f"{w} is missing from: {intro}"
