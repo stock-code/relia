@@ -44,15 +44,43 @@ def load(root: str) -> tuple[dict, dict]:
     p = Path(root)
     if p.exists():
         meta = p / "meta"
-        out = []
-        for name in ("info.json", "stats.json"):
-            f = meta / name
-            if not f.exists():
-                raise ValueError(f"{root}: no meta/{name} (is this a LeRobot dataset folder?)")
-            out.append(_json(f.read_text(), f"{root}/meta/{name}"))
-        return out[0], out[1]
+        if not (meta / "info.json").exists():
+            raise ValueError(f"{root}: no meta/info.json (is this a LeRobot dataset folder?)")
+        info = _json((meta / "info.json").read_text(), f"{root}/meta/info.json")
+        if not (meta / "stats.json").exists():
+            raise ValueError(_no_stats(root, info, None, root))
+        return info, _json((meta / "stats.json").read_text(), f"{root}/meta/stats.json")
     repo, rev = _hub(root)
-    return _fetch(repo, rev, "info.json"), _fetch(repo, rev, "stats.json")
+    info = _fetch(repo, rev, "info.json")
+    stats = _fetch(repo, rev, "stats.json", missing_ok=True)
+    if stats is None:
+        raise ValueError(_no_stats(repo, info, repo, None))
+    return info, stats
+
+
+def convert_command(repo_id: str | None, root: str | None) -> str:
+    """lerobot's v2.1 -> v3.0 converter for this dataset. --push-to-hub=false always: the
+    converter pushes to the Hub by default."""
+    import shlex
+
+    cmd = "python -m lerobot.scripts.convert_dataset_v21_to_v30 "
+    cmd += f"--repo-id={repo_id or '<owner/name>'}"
+    if root is not None:
+        cmd += f" --root={shlex.quote(root)}"
+    return cmd + " --push-to-hub=false"
+
+
+def _no_stats(where: str, info: dict, repo_id: str | None, root: str | None) -> str:
+    """Why a dataset with meta/info.json has no meta/stats.json, and what to do: LeRobot v2.1
+    keeps per-episode stats in meta/episodes_stats.jsonl and writes no stats.json."""
+    version = str(info.get("codebase_version", "an unknown version"))
+    msg = f"{where}: a LeRobot {version} dataset with no meta/stats.json"
+    if version.lstrip("v").startswith("2.1"):
+        return msg + (
+            " (v2.1 keeps per-episode stats in meta/episodes_stats.jsonl); convert it to v3.0 "
+            f"with: {convert_command(repo_id, root)}, then check the converted copy"
+        )
+    return msg + ", so there are no normalization stats to check"
 
 
 def _hub(root: str) -> tuple[str, str]:
