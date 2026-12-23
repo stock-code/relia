@@ -30,9 +30,9 @@ simulators) and run `relia <command>`, or `uv run relia <command>` from a checko
 | First run of a policy in sim | `relia check --policy <ckpt> --env <env> --task <task>` (loads it, runs 2 episodes, checks known traps, estimates the time) | 0, 2 bad input |
 | Run one policy through stress cells | `relia run --policy <ckpt> --env <env> --task <task> --name <run> --out <dir>` | 0, 2 bad input |
 | Scripted demos on the simulated SO-101 | `relia sim-demos --out <dir>` | 0, 2 bad input |
-| CI: block a regression | `relia gate <main rows> <candidate rows> --json` (rows or an evaluation output, as compare; `--metric score` gates on mean partial credit in [0, 1], and a side with no score is exit 2; the GitHub Action takes `metric: score`) | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
+| CI: block a regression | `relia gate <main rows> <candidate rows> --json` (rows or an evaluation output, as compare; `--metric score` gates on mean partial credit in [0, 1], and a side with no score is exit 2; the GitHub Action takes `metric: score`; `--markdown` instead of `--json` prints a paste-ready card for a merge request in another CI) | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
 | Do stored rows still reproduce | `relia verify <rows> --batches 10` | 0 reproduced, 1 some differ, 2 bad input |
-| After deployment | `relia drift <rows> --baseline <run> --json` (`--metric score`: mean partial credit in [0, 1], rows without a score count 1/0 by success; `--baseline-rate` is then a mean score) | 0 no alarm, 1 alarm, 2 bad input |
+| After deployment | `relia drift <rows> --baseline <run> --json` (`--metric score`: mean partial credit in [0, 1], rows without a score count 1/0 by success; `--baseline-rate` is then a mean score; `--markdown` for a paste-ready card) | 0 no alarm, 1 alarm, 2 bad input |
 | A page to share | `relia report <rows...>`, or `--markdown` for a card, `--json` for data; `--metric score` for mean partial credit | 0, 2 bad input |
 | Check failure labels | `relia review <run>` (a local page; a person confirms or relabels), `relia relabel <episodes.jsonl>` (recompute from stored rewards) | 0, 2 bad input |
 
@@ -89,8 +89,9 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
 - `relia drift ROWS --baseline RUN --json` (or `--baseline-rate 0.85`): `verdict` (`alarm`,
   `ok`, `error`), `exit_code`, `alarm_at` (episodes seen when it fired, else null), `e_value`,
   `threshold` (1/alpha), `baseline`, `n`, `successes`, `rate`, `ci` (95% Wilson), `sentence`,
-  `notices`, `metric`; under `--metric score` also `mean_score`, and `ci` is the mean score's 95%
-  t interval (null below 2 episodes).
+  `notices`, `metric`, `score_notes` (rows counted 1/0 by success for want of a score); under
+  `--metric score` also `mean_score`, and `ci` is the mean score's 95% t interval (null below 2
+  episodes).
 - `relia check-eval "<command>" --json`: `verdict` (`ok`, `warnings`, `error`), `exit_code`,
   `policy`, `warnings` (`issue`, `text`, `line`), `notes` (same fields: open lerobot bugs worth
   reporting that don't change this run's number, and don't count as warnings).

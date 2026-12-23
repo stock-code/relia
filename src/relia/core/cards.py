@@ -1,5 +1,5 @@
-"""Paste-ready Markdown cards for check-demos, check-eval, check-server, guard, compare and rank
-(`--markdown`).
+"""Paste-ready Markdown cards for check-demos, check-eval, check-server, guard, compare, rank, gate
+and drift (`--markdown`).
 
 Each card is drawn from the same report the command prints with `--json`, so the two never
 disagree; the caller scrubs the server token from the finished text."""
@@ -271,3 +271,63 @@ def rank_card(d: dict, code: int) -> str:
         lines.append(f"Skipped {d['skipped']} rows with no score.")
     lines += d.get("score_notes") or []
     return "\n".join(out + _tail({"notices": d.get("notices")}, lines))
+
+
+def gate_card(d: dict, code: int) -> str:
+    """relia gate's verdict: each shared cell, current vs candidate, with family-wise intervals."""
+    score = d.get("metric") == "score"
+    rows = [("Current", d["main"]), ("Candidate", d["candidate"]),
+            ("Metric", "mean score" if score else "success"),
+            ("Family-wise confidence", f"{1 - d['alpha']:.0%} (alpha {d['alpha']:g})")]  # fmt: skip
+    out = [f"### relia gate: {'PASS' if d['verdict'] == 'pass' else 'REGRESSION'}", "",
+           *_table(rows), "", "| Cell | Current | Candidate | Change (family-wise CI) | Verdict |",
+           "|---|---|---|---|---|"]  # fmt: skip
+    for c, line in zip(d["cells"], d["lines"], strict=True):
+        if score:
+            cur = f"mean {c['mean_main']:.3f} (n={c['n_main']})"
+            new = f"mean {c['mean_candidate']:.3f} (n={c['n_candidate']})"
+        else:
+            cur = f"{c['k_main']}/{c['n_main']} ({100 * c['rate_main']:.0f}%)"
+            new = f"{c['k_candidate']}/{c['n_candidate']} ({100 * c['rate_candidate']:.0f}%)"
+        change = _pts(*c["diff_ci"]) if c["diff_ci"] else "—"
+        verdict = "REGRESSION" if c["verdict"] == "regression" else c["verdict"]
+        if c["episodes_needed"]:
+            verdict += f": about {c['episodes_needed']} episodes each would settle it"
+        elif c["verdict"] == "unsettled" and "; " in line:  # one starting state, no spread
+            verdict += ": " + line.split("; ", 1)[1]
+        out.append(f"| {cell(c['cell'])} | {cur} | {new} | {change} | {cell(verdict)} |")
+    n = len(d["cells"])
+    lines = [f"Intervals hold for all {n} cell{'s' if n != 1 else ''} at once (family-wise "
+             f"{1 - d['alpha']:.0%}); the build fails only on a cell whose whole interval is "
+             "below zero."]  # fmt: skip
+    if score:
+        lines.append("Mean score is partial credit, 0 to 1 (success as 1/0 where a row has none).")
+    if d.get("setup_unrecorded"):
+        lines.append(f"Setup not recorded for {', '.join(d['setup_unrecorded'])}: can't check "
+                     "both used one setup.")  # fmt: skip
+    return "\n".join(out + _tail(d, lines))
+
+
+def drift_card(d: dict, code: int) -> str:
+    """relia drift's verdict: the deployed rate or mean score against its baseline."""
+    score = d.get("metric") == "score"
+    ci = d.get("ci")
+    if score:
+        base = f"mean score {d['baseline']:.3f}"
+        now = (
+            "Mean score",
+            "no episodes"
+            if d.get("mean_score") is None
+            else f"{d['mean_score']:.3f}" + (f" ({ci[0]:.3f} to {ci[1]:.3f}, 95%)" if ci else ""),
+        )
+    else:
+        base = f"{100 * d['baseline']:.3g}%"
+        now = ("Success rate", _pct(d["successes"], d["n"], ci) if ci else "no episodes")
+    at = f"episode {d['alarm_at']}" if d["alarm_at"] is not None else "no alarm"
+    rows = [("Metric", "mean score" if score else "success"), ("Baseline", base),
+            ("Episodes watched", d["n"]), now,
+            ("Evidence (e-value)", f"{d['e_value']:.3g} (alarm at {d['threshold']:g})"),
+            ("Alarm at", at)]  # fmt: skip
+    out = [f"### relia drift: {'DRIFT' if d['verdict'] == 'alarm' else 'OK'}", "",
+           *_table(rows), "", cell(d["sentence"])]  # fmt: skip
+    return "\n".join(out + _tail(d, list(d.get("score_notes") or [])))
