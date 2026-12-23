@@ -111,19 +111,63 @@ def _int_flag(args: dict[str, str], key: str, default: int) -> int:
 
 
 HUB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
+REVISION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def hub_repo(text: str, kind: str = "model") -> tuple[str, str] | None:
+    """(owner/name, revision) for a Hugging Face Hub id or a pasted huggingface.co link to a repo
+    of this kind ("model": huggingface.co/<owner>/<name>, "dataset":
+    huggingface.co/datasets/<owner>/<name>), with an optional trailing / or /tree/<revision>.
+    None when the text is neither an id nor a link (the caller says what it expected). Raises
+    ValueError for any other link: another host or scheme, a user, a port, '..', a query or an
+    encoded character, so no request ever goes anywhere but huggingface.co."""
+    t = text.strip().removesuffix("/")  # tab completion and copied links add one
+    if "://" not in t:
+        return (t, "main") if HUB_ID.fullmatch(t) and ".." not in t else None
+    from urllib.parse import urlsplit
+
+    page = "datasets/<owner>/<name>" if kind == "dataset" else "<owner>/<name>"
+    bad = ValueError(
+        f"{text!r}: only https://huggingface.co/{page} links (or a Hugging Face Hub id, "
+        "owner/name) are read"
+    )
+    try:
+        u = urlsplit(t)
+    except ValueError:
+        raise bad from None
+    if (u.scheme, u.netloc) != ("https", "huggingface.co") or u.query or u.fragment:
+        raise bad
+    if "%" in u.path or ".." in u.path or "\\" in u.path:
+        raise bad
+    parts = u.path.lstrip("/").split("/")
+    if kind == "dataset":
+        if parts[0] != "datasets":
+            raise bad
+        parts = parts[1:]
+    elif parts[0] in ("datasets", "spaces"):
+        raise bad
+    rev = "main"
+    if len(parts) == 4 and parts[2] == "tree" and REVISION.fullmatch(parts[3]):
+        rev, parts = parts[3], parts[:2]
+    repo = "/".join(parts)
+    if len(parts) != 2 or not HUB_ID.fullmatch(repo):
+        raise bad
+    return repo, rev
 
 
 def load_config(path: str) -> dict:
-    """A checkpoint's config.json, from a local folder or the Hugging Face Hub."""
+    """A checkpoint's config.json, from a local folder, a Hugging Face Hub id or a pasted
+    huggingface.co model link."""
     p = Path(path)
     if (p / "config.json").exists():
         return json.loads((p / "config.json").read_text())
-    path = path.removesuffix("/")  # tab completion adds one
-    if not HUB_ID.fullmatch(path) or ".." in path:
+    hub = hub_repo(path, "model")
+    if hub is None:
         raise ValueError(
-            f"not a local folder with config.json or a Hugging Face Hub ID (owner/name): {path!r}"
+            "not a local folder with config.json or a Hugging Face Hub ID (owner/name): "
+            f"{path.removesuffix('/')!r}"
         )
-    url = f"https://huggingface.co/{path}/resolve/main/config.json"
+    url = f"https://huggingface.co/{hub[0]}/resolve/{hub[1]}/config.json"
     with urllib.request.urlopen(url, timeout=30) as r:
         return json.loads(r.read())
 
@@ -371,6 +415,17 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                 "only as many as the answer needs.",
             )
         )
+    for key in ("policy.path", "model.repo_or_path"):
+        link = args.get(key, "")
+        if "://" in link and (hub := hub_repo(link, "model")):
+            rev = "" if hub[1] == "main" else f" (and --policy.revision={hub[1]} if it takes one)"
+            out.append(
+                Warning_(
+                    "hub-link",
+                    f"--{key} is a huggingface.co link; relia read it, but lerobot loads a Hub "
+                    f"id and stops on a link. Pass --{key}={hub[0]}{rev}.",
+                )
+            )
     return out
 
 

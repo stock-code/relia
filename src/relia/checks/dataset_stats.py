@@ -22,11 +22,12 @@ import itertools
 import json
 import math
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 from relia.checks.demos import action_names
-from relia.checks.preflight import HUB_ID
+from relia.checks.preflight import hub_repo
 
 NEAR_ZERO_STD = 1e-4
 # bookkeeping columns: a single task or a fixed index is not a joint that stopped moving
@@ -50,15 +51,41 @@ def load(root: str) -> tuple[dict, dict]:
                 raise ValueError(f"{root}: no meta/{name} (is this a LeRobot dataset folder?)")
             out.append(_json(f.read_text(), f"{root}/meta/{name}"))
         return out[0], out[1]
-    repo = root.removesuffix("/")
-    if not HUB_ID.fullmatch(repo) or ".." in repo:
-        raise ValueError(f"{root}: neither a folder nor a Hub dataset id (owner/name)")
-    out = []
-    for name in ("info.json", "stats.json"):
-        url = f"https://huggingface.co/datasets/{repo}/resolve/main/meta/{name}"
+    repo, rev = _hub(root)
+    return _fetch(repo, rev, "info.json"), _fetch(repo, rev, "stats.json")
+
+
+def _hub(root: str) -> tuple[str, str]:
+    """(owner/name, revision) of a Hub dataset id or a pasted huggingface.co dataset link."""
+    hub = hub_repo(root, "dataset")
+    if hub is None:
+        raise ValueError(
+            f"{root}: neither a folder nor a Hugging Face Hub dataset id (owner/name) or link"
+        )
+    return hub
+
+
+def _fetch(repo: str, rev: str, name: str, missing_ok: bool = False) -> dict | None:
+    """meta/<name> of a Hub dataset; None for a 404 when missing_ok (the file isn't there).
+    Any other HTTP or network failure raises OSError."""
+    url = f"https://huggingface.co/datasets/{repo}/resolve/{rev}/meta/{name}"
+    try:
         with urllib.request.urlopen(url, timeout=30) as r:
-            out.append(_json(r.read().decode(), f"{repo} meta/{name}"))
-    return out[0], out[1]
+            return _json(r.read().decode(), f"{repo} meta/{name}")
+    except urllib.error.HTTPError as e:
+        if missing_ok and e.code == 404:
+            return None
+        raise OSError(f"{repo} meta/{name}: HTTP {e.code} {e.reason}") from None
+
+
+def _hub_groot(root: str) -> tuple[dict, dict, dict | None] | None:
+    """(stats, modality, info or None) when a Hub dataset is an Isaac-GR00T one (it has
+    meta/modality.json); None for a plain LeRobot dataset."""
+    repo, rev = _hub(root)
+    modality = _fetch(repo, rev, "modality.json", missing_ok=True)
+    if modality is None:
+        return None
+    return _fetch(repo, rev, "stats.json"), modality, _fetch(repo, rev, "info.json", True)
 
 
 def _json(text: str, where: str) -> dict:
@@ -335,6 +362,8 @@ def audit_path(root: str) -> tuple[str, list[dict]]:
         for d in (p / "meta", p):
             if (d / "modality.json").is_file() and (d / "stats.json").is_file():
                 return "groot", _groot_folder(d, root)
+    elif not p.exists() and (groot := _hub_groot(root)):
+        return "groot", audit_groot(*groot)
     return "lerobot", audit(*load(root))
 
 
@@ -545,10 +574,18 @@ def action_bounds(root: str) -> dict:
         if not isinstance(st, dict):
             raise ValueError(f"{root}: no actions in norm_stats")
         return _bounds(_unpad(st), None, "openpi")
+    groot = None
     if files:
         d = files[1]
-        stats = _json(_read(d / "stats.json"), f"{root}: stats.json")
-        groups = _json(_read(d / "modality.json"), f"{root}: modality.json").get("action")
+        groot = (
+            _json(_read(d / "stats.json"), f"{root}: stats.json"),
+            _json(_read(d / "modality.json"), f"{root}: modality.json"),
+        )
+    elif not p.exists():
+        groot = _hub_groot(root)
+    if groot:
+        stats, modality = groot[0], groot[1]
+        groups = modality.get("action")
         if not isinstance(groups, dict) or not groups:
             raise ValueError(f"{root}: modality.json has no action parts")
         parts, col = [], None

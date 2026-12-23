@@ -5,6 +5,7 @@ import io
 import json
 import subprocess
 import sys
+import urllib.error
 
 import pytest
 
@@ -122,11 +123,14 @@ def test_a_hub_id_is_fetched_from_the_dataset_repo(monkeypatch, capsys):
 
     def fake_urlopen(url, timeout):
         asked.append(url)
+        if url.endswith("modality.json"):  # a LeRobot dataset has none: not GR00T
+            raise urllib.error.HTTPError(url, 404, "Entry not found", None, None)
         return io.BytesIO(json.dumps(info if url.endswith("info.json") else stats).encode())
 
     monkeypatch.setattr(dataset_stats.urllib.request, "urlopen", fake_urlopen)
     assert main(["check-demos", "lerobot/svla_so101_pickplace", "--stats-only"]) == 1
     assert asked == [
+        "https://huggingface.co/datasets/lerobot/svla_so101_pickplace/resolve/main/meta/modality.json",
         "https://huggingface.co/datasets/lerobot/svla_so101_pickplace/resolve/main/meta/info.json",
         "https://huggingface.co/datasets/lerobot/svla_so101_pickplace/resolve/main/meta/stats.json",
     ]
