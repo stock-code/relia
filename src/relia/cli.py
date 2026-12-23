@@ -344,10 +344,13 @@ def _pairing_note(a, b, axis, severity, paired: bool, n: int, clusters=None) -> 
     return note + ("; --shared pairs on the overlap instead." if shared else ".")
 
 
-def _gate_head(r, candidate: str, current: str, alpha: float) -> str:
+def _gate_head(r, candidate: str, current: str, alpha: float, metric: str = "success") -> str:
     """The gate's first line, the same wherever a gate verdict is printed."""
     head = "PASS" if r.ok else "FAIL"
-    return f"{head}: {candidate} vs {current}, {len(r.lines)} cells, family-wise {1 - alpha:.0%}"
+    on = ", on mean score" if metric == "score" else ""
+    return (
+        f"{head}: {candidate} vs {current}, {len(r.lines)} cells, family-wise {1 - alpha:.0%}{on}"
+    )
 
 
 def cmd_compare(args) -> int:
@@ -1222,7 +1225,23 @@ def _gate(args) -> int:
         print(f"relia: {sides}", file=sys.stderr)
         return 2
     main_eps, cand = sides
-    r = gate(main_eps, cand, alpha=args.alpha)
+    metric = getattr(args, "metric", "success")
+    said = []
+    if metric == "score":
+        for eps in (main_eps, cand):
+            missing = sum(e.score is None for e in eps)
+            if missing == len(eps):
+                msg = (
+                    f"--metric score needs rows that record a score; {eps[0].run}'s "
+                    f"{len(eps)} rows records no score: gate on --metric success"
+                )
+                return _json_error(msg) if args.json else _input_error(msg)
+            if missing:
+                said.append(
+                    f"{missing} of {eps[0].run}'s rows record no score: they count as 1 for a "
+                    "success and 0 for a failure"
+                )
+    r = gate(main_eps, cand, alpha=args.alpha, metric=metric)
     if not r.cells:  # nothing measured (no shared cell): bad input, never a regression
         if args.json:
             return _json_error(r.lines[0])
@@ -1231,10 +1250,11 @@ def _gate(args) -> int:
     from relia.core.demo import notices
 
     if args.json:
-        return _gate_json(r, main_eps, cand, args.alpha, notices([main_eps, cand]))
-    for note in notices([main_eps, cand]):  # before the verdict, so a pasted PASS can't hide it
+        notes = notices([main_eps, cand]) + said
+        return _gate_json(r, main_eps, cand, args.alpha, notes, metric)
+    for note in [*notices([main_eps, cand]), *said]:  # before the verdict: a PASS can't hide it
         print(note)
-    print(_gate_head(r, cand[0].run, main_eps[0].run, args.alpha))
+    print(_gate_head(r, cand[0].run, main_eps[0].run, args.alpha, metric))
     print("\n".join("  " + line for line in r.lines))
     # Rows reproduce per setup, not across machines: the verdict may measure both.
     unrecorded = [e[0].run for e in (main_eps, cand) if any(not x.setup for x in e)]
@@ -1247,7 +1267,7 @@ def _gate(args) -> int:
     return 0 if r.ok else 1
 
 
-def _gate_json(r, main_eps, cand, alpha: float, notes: list[str]) -> int:
+def _gate_json(r, main_eps, cand, alpha: float, notes: list[str], metric="success") -> int:
     import json
 
     from relia.core.setup import differences
@@ -1256,8 +1276,8 @@ def _gate_json(r, main_eps, cand, alpha: float, notes: list[str]) -> int:
     rc = 0 if r.ok else 1
     print(json.dumps({
         "verdict": "pass" if r.ok else "fail", "exit_code": rc,
-        "main": main_eps[0].run, "candidate": cand[0].run, "alpha": alpha,
-        "headline": _gate_head(r, cand[0].run, main_eps[0].run, alpha),
+        "main": main_eps[0].run, "candidate": cand[0].run, "alpha": alpha, "metric": metric,
+        "headline": _gate_head(r, cand[0].run, main_eps[0].run, alpha, metric),
         "cells": r.cells, "lines": r.lines, "notices": notes,
         "setup_unrecorded": unrecorded,
         "setup_differs": [] if unrecorded else differences(main_eps, cand),
@@ -2458,6 +2478,11 @@ def main(argv: list[str] | None = None) -> int:
         help="the candidate's files, one per stress cell",
     )
     g.add_argument("--alpha", type=float, default=0.05, help="family-wise false-fail rate")
+    g.add_argument(
+        "--metric", choices=("success", "score"), default="success",
+        help="score: gate on mean partial credit in [0, 1] (each row's score; success as 1/0 "
+        "where a row recorded none; a side with no score at all is an error)",
+    )  # fmt: skip
     g.add_argument(
         "--json", action="store_true",
         help="print the verdict as JSON; exit codes stay 0 pass, 1 regression, 2 error",

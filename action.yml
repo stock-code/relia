@@ -1,19 +1,30 @@
 name: relia gate
 description: >
-  Fail the job only when a candidate policy clearly regresses against the current one, from
-  stored relia rows (paired on shared seeds; cells it can't settle never fail the build).
+  Fail the job only when a candidate policy clearly regresses against the current one (paired on
+  shared seeds; cells it can't settle never fail the build), on success or on mean partial-credit
+  score. Reads relia rows or evaluation outputs directly: lerobot-eval, inspect-robots,
+  vla-evaluation-harness, IsaacLab-Arena, or a per-episode CSV.
 inputs:
   main:
     description: >
-      episodes.jsonl (or its folder) of the current policy; or one per line, globs allowed,
-      for a run stored as one relia pick folder per stress cell
+      the current policy's results: relia rows (episodes.jsonl or its folder), a lerobot-eval
+      output folder or eval_info.json, an inspect-robots log, a vla-evaluation-harness .sqlite or
+      *_aggregate.json, an IsaacLab-Arena results folder or episode_results*.jsonl, or a CSV with
+      one row per episode; or, for a run stored as one relia pick folder per stress cell, one
+      path per line, globs allowed
     required: true
   candidate:
-    description: the candidate's rows, given the same way as main
+    description: the candidate's results, given the same way as main
     required: true
   alpha:
     description: family-wise false-fail rate
     default: "0.05"
+  metric:
+    description: >
+      "success" (default) or "score": gate on mean partial credit in [0, 1] (each row's score,
+      such as IsaacLab-Arena's progress.overall_score; success as 1/0 where a row recorded none;
+      a side with no score at all is an error)
+    default: "success"
 outputs:
   verdict:
     description: '"pass", "regressed", or "error" (bad input, such as two runs on one side)'
@@ -21,7 +32,8 @@ outputs:
   markdown:
     description: >
       the verdict and, on pass or regressed, a table of both runs' success rates with 95%
-      intervals (relia report --markdown); also written to the job's step summary
+      intervals (relia report --markdown; with metric score the verdict lines carry the mean
+      scores); also written to the job's step summary
     value: ${{ steps.gate.outputs.markdown }}
 runs:
   using: composite
@@ -37,4 +49,5 @@ runs:
         MAIN: ${{ inputs.main }}
         CANDIDATE: ${{ inputs.candidate }}
         ALPHA: ${{ inputs.alpha }}
+        METRIC: ${{ inputs.metric }}
       run: bash "${{ github.action_path }}/scripts/action_gate.sh"
