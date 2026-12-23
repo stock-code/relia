@@ -23,15 +23,20 @@ that changes between calls, and a server that returns the same actions whatever 
 from __future__ import annotations
 
 import contextlib
+import errno
+import http.client
 import json
 import math
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 import numpy as np
+
+from relia.core.cards import endpoint
 
 SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
 # A protected server's token, read from the environment only (never argv, never printed):
@@ -44,6 +49,28 @@ INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 class ServerError(Exception):
     """The server could not be probed: unreachable, timed out, an error reply, a bad answer."""
+
+
+class NotUp(ServerError):
+    """Nothing answers at the address yet: a server still loading looks like this, so --wait
+    tries again. Any answer, even a refusal, is a plain ServerError: waiting can't change it."""
+
+
+def _starting(exc: BaseException | str | None) -> bool:
+    """True for what a port shows while its server is starting: refused, dropped (a container's
+    port proxy accepts first), no route or no connection yet. Not a bad name or certificate."""
+    return isinstance(exc, ConnectionError | TimeoutError | EOFError) or (
+        isinstance(exc, OSError)
+        and exc.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN)
+    )
+
+
+def _shown(url: str) -> str:
+    """The URL for a message: no user, password or query (they can hold secrets)."""
+    try:
+        return endpoint(url)
+    except ValueError:  # a port or host that can't be read
+        return url.split("://")[0] + "://(not a valid URL)"
 
 
 # ---- probes ---------------------------------------------------------------------------------
@@ -162,10 +189,18 @@ class Http:
             raise ServerError(f"the server answered HTTP {exc.code}: {detail}{hint}") from None
         except TimeoutError:  # socket.timeout is TimeoutError since Python 3.10
             raise ServerError(f"timed out after {self.timeout:g} s") from None
-        except urllib.error.URLError as exc:
+        except urllib.error.URLError as exc:  # before the request was sent
             if isinstance(exc.reason, TimeoutError):
-                raise ServerError(f"timed out after {self.timeout:g} s") from None
-            raise ServerError(f"could not reach {self.url}: {exc.reason}") from None
+                raise NotUp(f"timed out after {self.timeout:g} s") from None
+            kind = NotUp if _starting(exc.reason) else ServerError
+            raise kind(f"could not reach {self.url}: {exc.reason}") from None
+        except ConnectionError as exc:  # accepted, then dropped without an answer
+            raise NotUp(f"could not reach {self.url}: {exc}") from None
+        except http.client.InvalidURL:
+            raise ServerError(
+                f"the URL's host or port can't be read (a password goes in {TOKEN_ENV}, not in "
+                "the URL)"
+            ) from None
         try:
             got = json.loads(raw)
         except ValueError:
@@ -245,10 +280,13 @@ class OpenPIWebsocket:
         except ServerError:
             raise
         except TimeoutError:
-            raise ServerError(f"timed out after {timeout:g} s connecting to {url}") from None
+            raise NotUp(f"timed out after {timeout:g} s connecting to {url}") from None
         except OSError as exc:
-            raise ServerError(f"could not reach {url}: {exc}") from None
+            kind = NotUp if _starting(exc) else ServerError
+            raise kind(f"could not reach {url}: {exc}") from None
         except Exception as exc:  # websockets' InvalidURI / InvalidHandshake / InvalidStatus
+            if _starting(exc.__cause__):  # InvalidMessage: dropped before any HTTP answer
+                raise NotUp(f"could not reach {url}: the connection was dropped") from None
             status = getattr(getattr(exc, "response", None), "status_code", None)
             hint = _auth_hint(token) if status in (401, 403) else ""
             msg = _redact(str(exc), token)
@@ -376,7 +414,7 @@ class _NoReply(ServerError):
 class GrootZmq:
     name = "groot-zmq"
 
-    def __init__(self, url: str, timeout: float):
+    def __init__(self, url: str, timeout: float, ping_timeout: float | None = None):
         mods = _zmq_modules()
         if mods is None:
             raise ServerError(f"a zmq:// server needs pyzmq and msgpack: {INSTALL}")
@@ -385,20 +423,24 @@ class GrootZmq:
         self.token = _token()
         self.ctx = self.zmq.Context()
         self.sock = self.ctx.socket(self.zmq.REQ)
-        ms = max(1, int(timeout * 1000))
-        for opt, v in ((self.zmq.LINGER, 0), (self.zmq.RCVTIMEO, ms), (self.zmq.SNDTIMEO, ms)):
+        first = timeout if ping_timeout is None else ping_timeout
+        ms, ping_ms = max(1, int(timeout * 1000)), max(1, int(first * 1000))
+        for opt, v in ((self.zmq.LINGER, 0), (self.zmq.RCVTIMEO, ping_ms),
+                       (self.zmq.SNDTIMEO, ping_ms)):  # fmt: skip
             self.sock.setsockopt(opt, v)
         try:
             self.sock.connect(self.addr)
             try:
                 ping = self._call({"endpoint": "ping"}, "a reply to ping")
             except _NoReply:
-                raise ServerError(
-                    f"could not reach {self.addr}: no reply to ping within {timeout:g} s (is a "
+                raise NotUp(
+                    f"could not reach {self.addr}: no reply to ping within {first:.3g} s (is a "
                     "GR00T policy server running there?)"
                 ) from None
             except ServerError as exc:
                 raise ServerError(f"ping failed: {exc}") from None
+            for opt in (self.zmq.RCVTIMEO, self.zmq.SNDTIMEO):
+                self.sock.setsockopt(opt, ms)
             self.metadata = {"ping": ping}
             try:
                 self.metadata["modality_config"] = self._call(
@@ -468,14 +510,37 @@ class GrootZmq:
             self.ctx.term()
 
 
-def connect(url: str, timeout: float):
+def connect(url: str, timeout: float, ping_timeout: float | None = None):
     if url.startswith(("http://", "https://")):
         return Http(url, timeout)
     if url.startswith(("ws://", "wss://")):
         return OpenPIWebsocket(url, timeout)
     if url.startswith("zmq://"):
-        return GrootZmq(url, timeout)
+        return GrootZmq(url, timeout, ping_timeout)
     raise ValueError(f"{url}: give an http://, https://, ws://, wss:// or zmq:// URL")
+
+
+def connect_when_up(url: str, timeout: float, wait: float, obs: dict | None):
+    """connect(), trying again for up to WAIT seconds while the server is not up (NotUp). HTTP has
+    no connection to open, so one untimed call stands in for it. Anything else fails at once."""
+    begin, delay, told = time.monotonic(), 0.1, False
+    while True:
+        try:  # ZeroMQ connects to anything: only ping tells, so the wait bounds it
+            left = begin + wait - time.monotonic()
+            t = connect(url, timeout, ping_timeout=min(timeout, max(left, 0.1)))
+            if isinstance(t, Http):
+                t.infer(probes(obs, 1, seed=1)[0])  # not an input the timed calls send again
+            return t
+        except NotUp as exc:
+            waited = time.monotonic() - begin
+            if waited >= wait:
+                raise NotUp(f"{exc}, after waiting {waited:.1f} s for it to start") from None
+            if not told:  # a minute of silence looks like a hang
+                print(f"relia: nothing at {_shown(url)} yet, waiting up to {wait:g} s for the "
+                      "server to start", file=sys.stderr)  # fmt: skip
+                told = True
+            time.sleep(min(delay, wait - waited))
+            delay = min(delay * 1.5, 1.0)
 
 
 # ---- the check ------------------------------------------------------------------------------
@@ -512,11 +577,15 @@ def run(
     transport=None,
     bounds: dict | None = None,
     margin: float = STATS_MARGIN,
+    wait: float = 0.0,
 ) -> dict:
-    """Probe the server: warmup calls not timed, then n timed calls with distinct inputs.
+    """Probe the server: warmup calls not timed, then n timed calls with distinct inputs. With
+    WAIT, a server that is not up yet gets that many seconds to start (never timed).
     Raises ServerError when it can't be probed; otherwise returns the report (verdict ok or
     failed, with problems)."""
-    t = transport or connect(url, timeout)
+    t = transport or (
+        connect_when_up(url, timeout, wait, obs) if wait > 0 else connect(url, timeout)
+    )
     try:
         sent = probes(obs, warmup + n)
         for o in sent[:warmup]:
@@ -670,7 +739,7 @@ def _plain(v):
 SCHEMES = ("http://", "https://", "ws://", "wss://", "zmq://")
 
 
-def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, prefix=""):
+def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, prefix="", wait=0.0):
     """Check the options of a server probe: (deadline in ms or None, observation or None).
     PREFIX names the flags (--n or --server-n). Bad options raise ValueError."""
     from pathlib import Path
@@ -683,6 +752,8 @@ def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, pr
         raise ValueError(f"--{prefix}n needs at least 2 timed calls")
     if warmup < 0:
         raise ValueError("--warmup must be 0 or more")
+    if not 0 <= wait < math.inf:
+        raise ValueError(f"--{prefix}wait must be 0 or more seconds")
     if (fps is None) != (chunk_size is None):
         raise ValueError("--fps and --chunk-size go together: the deadline is chunk_size / fps")
     if deadline_ms is not None and fps is not None:
@@ -713,6 +784,7 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
         "; relia sent its small synthetic observation: pass "
         f"--{prefix}obs FILE with one real observation for this policy"
         if obs is None
+        and not isinstance(exc, NotUp)
         and not str(exc).startswith(("could not reach", "a ws://", "a zmq://", "ping failed"))
         and TOKEN_ENV not in str(exc)
         else ""
@@ -721,7 +793,8 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
         token = _token()
     except ServerError:
         token = None
-    return _redact(f"{url}: {exc}{hint}", token)
+    shown = _shown(url)
+    return _redact(f"{shown}: {str(exc).replace(url, shown)}{hint}", token)
 
 
 def lines(rep: dict, prefix: str = "") -> list[str]:
