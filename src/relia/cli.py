@@ -94,9 +94,10 @@ def cmd_run(args) -> int:
 def cmd_report(args) -> int:
     from collections import Counter
 
-    from relia.core.report import load_runs, markdown_card, write_report
+    from relia.core.report import load_runs, markdown_card, score_notes, write_report
 
     as_json = getattr(args, "json", False)
+    metric = getattr(args, "metric", "success")
 
     def fail(msg: str) -> int:
         if as_json:
@@ -134,13 +135,22 @@ def cmd_report(args) -> int:
             "add --combine to read them as one",
             file=sys.stderr,
         )
+    if metric == "score":
+        for eps in runs.values():
+            if all(e.score is None for e in eps):
+                return fail(
+                    f"--metric score needs rows that record a score; {eps[0].run}'s {len(eps)} "
+                    "rows record no score: report on --metric success"
+                )
+        for note in score_notes(runs):
+            print(f"note: {note}", file=sys.stderr)
     if as_json:
         import json
 
         from relia.core.report import report_data
 
         try:
-            data = report_data(files, published=published, combine=args.combine)
+            data = report_data(files, published=published, combine=args.combine, metric=metric)
         except (OSError, ValueError) as e:
             return fail(str(e))
         text = json.dumps(data, indent=1, sort_keys=True) + "\n"
@@ -151,7 +161,7 @@ def cmd_report(args) -> int:
             print(text, end="")
         return 0
     if args.markdown:
-        card = markdown_card(files, published=published, combine=args.combine)
+        card = markdown_card(files, published=published, combine=args.combine, metric=metric)
         if args.out:
             Path(args.out).write_text(card)
             print(f"card -> {args.out}")
@@ -162,8 +172,9 @@ def cmd_report(args) -> int:
         print("relia report needs --out <file.html> (or --markdown to print a card)")
         return 2
     path = write_report(
-        files, Path(args.out), title=args.title, published=published, combine=args.combine
-    )
+        files, Path(args.out), title=args.title, published=published, combine=args.combine,
+        metric=metric,
+    )  # fmt: skip
     print(f"report -> {path}")
     return 0
 
@@ -2428,6 +2439,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="read files holding the same run and task (one per stress cell) as one run",
     )
+    rep.add_argument(
+        "--metric", choices=("success", "score"), default="success",
+        help="score: mean partial credit in [0, 1] with 95%% intervals and score verdicts "
+        "between runs (as compare and gate --metric score); curves stay success rates",
+    )  # fmt: skip
     rep.add_argument("--title", default="Reliability report")
     rep.add_argument("--published", nargs="*", default=[], help="model-card rates, e.g. act=0.83")
     rep.set_defaults(fn=cmd_report)

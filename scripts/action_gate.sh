@@ -34,7 +34,7 @@ card() {  # a side's relia report card under a heading; a failure is said, not f
   echo
   echo "#### $title"
   echo
-  relia report "$@" --combine --markdown 2> /dev/null \
+  relia report "$@" --combine --markdown --metric "$metric" 2> /dev/null \
     || echo "(relia report could not build this table; the verdict above stands)"
 }
 
@@ -64,7 +64,7 @@ esac
   if [ "$code" -le 1 ]; then  # a verdict: add both runs' rates with 95% intervals
     if [ "$metric" = score ]; then
       echo
-      echo "The verdict above compares mean scores; the tables below show success rates."
+      echo "The verdict above and the tables below compare mean scores in [0, 1]."
     fi
     # one card per side: CI's two runs often share a name, and --combine (one relia pick
     # folder per stress cell reads as one run) would merge or refuse them in one report
