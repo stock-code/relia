@@ -365,6 +365,10 @@ def _gate_head(r, candidate: str, current: str, alpha: float, metric: str = "suc
 
 
 def cmd_compare(args) -> int:
+    if getattr(args, "markdown", False):
+        from relia.core.cards import compare_card
+
+        return _markdown_card(cmd_compare, args, compare_card)
     from relia.core import store
     from relia.core.report import paired_outcomes, paired_starts
     from relia.core.setup import differences
@@ -1111,6 +1115,10 @@ def cmd_relabel(args) -> int:
 
 
 def cmd_rank(args) -> int:
+    if getattr(args, "markdown", False):
+        from relia.core.cards import rank_card
+
+        return _markdown_card(cmd_rank, args, rank_card)
     from relia.core.demo import notices
     from relia.core.importer import load_rows, run_names
     from relia.core.rank import from_csv, from_episodes, rank
@@ -1126,7 +1134,7 @@ def cmd_rank(args) -> int:
     if args.metric == "score" and args.policy_col:
         return bad("--metric score reads each row's score; a scores CSV picks its column with "
                    "--score-col instead")  # fmt: skip
-    trials, skipped, runs = [], 0, []
+    trials, skipped, runs, score_notes = [], 0, [], []
     paths = [Path(r) for r in args.rows]
     for path, name in zip(paths, run_names(paths), strict=True):
         try:
@@ -1149,11 +1157,11 @@ def cmd_rank(args) -> int:
                             f"{len(base)} rows record none: rank on --metric success"
                         )
                     if missing:
-                        print(
-                            f"note: {missing} of {name}'s rows record no score: they count as "
-                            "1 for a success and 0 for a failure",
-                            file=sys.stderr,
+                        score_notes.append(
+                            f"{missing} of {name}'s rows record no score: they count as "
+                            "1 for a success and 0 for a failure"
                         )
+                        print(f"note: {score_notes[-1]}", file=sys.stderr)
                 trials += from_episodes(rows, args.metric)
         except (OSError, ValueError, KeyError) as exc:
             return bad(f"{path}: can't read it ({exc})")
@@ -1172,7 +1180,7 @@ def cmd_rank(args) -> int:
                      for i, p in enumerate(r.rows, 1)],
             "clearly_ahead": sum(seps), "total_pairs": len(seps), "paired": r.paired,
             "same_groups": r.same_groups, "skipped": skipped, "notices": notices(runs),
-            "seeds_assumed": assumed, "metric": args.metric,
+            "seeds_assumed": assumed, "metric": args.metric, "score_notes": score_notes,
         }))  # fmt: skip
         return 0
     width = max(len(p.policy) for p in r.rows)
@@ -2577,6 +2585,10 @@ def main(argv: list[str] | None = None) -> int:
         "--json", action="store_true",
         help="print the verdict as JSON (bad input: an error object, exit 2)",
     )  # fmt: skip
+    c.add_argument(
+        "--markdown", action="store_true",
+        help="a paste-ready Markdown card (for a PR, an issue or a model card) instead",
+    )  # fmt: skip
     c.set_defaults(fn=cmd_compare)
 
     g = sub.add_parser("gate", help="CI check: exit 1 if the candidate clearly regresses")
@@ -2626,6 +2638,10 @@ def main(argv: list[str] | None = None) -> int:
         "where a row recorded none; a policy with no score at all is an error)",
     )  # fmt: skip
     rk.add_argument("--json", action="store_true", help="the ranking as JSON (errors too, exit 2)")
+    rk.add_argument(
+        "--markdown", action="store_true",
+        help="the ranking as a paste-ready Markdown table (for a PR, an issue or a model card)",
+    )  # fmt: skip
     rk.set_defaults(fn=cmd_rank)
 
     ra = sub.add_parser("race", help="run A and B on the same seeds until the paired test decides")
