@@ -20,7 +20,7 @@ relia check-demos <dataset> --stats-only  # metadata only, no lerobot or torch: 
 relia check-demos <dataset> --stats-only --markdown   # a paste-ready Markdown card for a PR, issue or Hub card; also on full runs, check-server and guard (gate mode: no command, no --save-ref); same exit codes; not with --json (exit 2)
 relia check-demos assets/<config>/norm_stats.json --stats-only  # an OpenPI norm_stats.json (or its folder): near-zero std, NaN, flat or inverted q01/q99, mismatched lengths; trailing all-zero padding to the model's width is skipped
 relia check-demos <groot_dataset> --stats-only  # an Isaac-GR00T meta/stats.json + meta/modality.json: the same traps named by slice (state.gripper[5]), slices outside the vector; no image stats expected
-relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'  # known traps, before it runs
+relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'  # known traps, before it runs; image size and camera checks know libero, aloha, pusht, metaworld (renders 480x480 whatever is asked, lerobot #5830) and robocasa (256x256, cameras from --env.camera_name)
 relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report
 relia import logs/run.json --name pi05_arm --out runs/pi05_arm   # an inspect-robots EvalLog (real or sim)
