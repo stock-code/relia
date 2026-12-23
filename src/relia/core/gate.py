@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from relia.core import store
 from relia.core.report import cell_name, cells, pair, shared_cells, starts
 from relia.core.stats import (
+    NO_SPREAD_MIN,
     clustered_paired,
     newcombe_diff,
     newcombe_paired,
@@ -99,9 +100,6 @@ def gate(
             cell["verdict"] = "ok"
             lines.append(f"ok          {name}: {rates}, {diff}")
     return GateResult(ok, lines, cells_out)
-
-
-NO_SPREAD_MIN = 30  # episodes per policy before a gap with no spread at all can fail a build
 
 
 def _gate_scores(cm, cc, shared, alpha: float) -> GateResult:

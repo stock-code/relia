@@ -195,3 +195,18 @@ def test_sequential_score_text_says_when_setups_differ(tmp_path, capsys):
     store.append(fb, rows)
     assert main(["compare", str(fa), str(fb), "--metric", "score", "--sequential"]) == 0
     assert "Setup differs" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("paired", [True, False])
+def test_scores_with_no_spread_need_30_episodes_before_a_verdict(paired):
+    # two episodes whose score gaps are all the same give a zero-width interval: that is not
+    # proof, so below 30 per policy it stays "can't tell yet", as the gate's floor does
+    for n in (2, 5, 29):
+        v = compare_scores([0.2] * n, [0.5] * n, paired=paired)
+        assert v.decision == "can't tell yet", (n, v.sentence)
+        assert "no spread" in v.sentence and "at least 30" in v.sentence
+        same = compare_scores([0.4] * n, [0.4] * n, paired=paired)
+        assert same.decision == "can't tell yet", (n, same.sentence)
+    assert compare_scores([0.2] * 30, [0.5] * 30, paired=paired).decision == "B better"
+    # a spread on either side is measured as before
+    assert compare_scores([0.2, 0.4] * 3, [0.5, 0.7] * 3, paired=False).decision != "can't tell yet"
