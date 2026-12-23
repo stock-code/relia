@@ -35,6 +35,23 @@ relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --
   --out runs/race_ab --chunk 10 --max 200   # lerobot-eval on the same seeds until the test decides
 ```
 
+In CI, before a training job, the audit-datasets Action runs `relia check-demos --stats-only
+--markdown` on one dataset per line (local folders, `norm_stats.json` files, Hub ids or links;
+globs for local paths) and fails the job on findings or bad input
+([action.yml](../actions/audit-datasets/action.yml)):
+
+```yaml
+- uses: stock-code/relia/actions/audit-datasets@main
+  with:
+    datasets: |
+      <owner>/<dataset>
+      assets/<config>/norm_stats.json
+```
+
+The `verdict` output is `clean` (exit 0), `findings` (exit 1) or `error` (exit 2: an input that
+can't be read is never reported as clean); `markdown` is the card, one table row per dataset, or
+the error, and goes to the job's step summary too.
+
 ## Compare, rank and gate in CI
 
 ```bash

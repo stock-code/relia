@@ -122,3 +122,36 @@ jobs:
           grep -q "relia gate: pass" <<< "$SAME" && grep -q "| Policy |" <<< "$SAME"
           grep -q "relia gate: regressed" <<< "$WORSE" && grep -q "95% interval" <<< "$WORSE"
           grep -q "relia gate: error" <<< "$TYPO" && ! grep -q "| Policy |" <<< "$TYPO"
+      - run: python scripts/example_datasets.py datasets
+      - id: audit_clean
+        uses: ./actions/audit-datasets
+        with:
+          datasets: |
+            datasets/clean
+            datasets/openpi/norm_stats.json
+      - id: audit_trap
+        uses: ./actions/audit-datasets
+        continue-on-error: true
+        with:
+          datasets: |
+            datasets/clean
+            datasets/idle_joint
+      - id: audit_typo
+        uses: ./actions/audit-datasets
+        continue-on-error: true
+        with:
+          datasets: datasets/no_such_dataset
+      - name: audit-datasets passes clean metadata, fails a trap, and errors on bad input
+        env:
+          CLEAN: ${{ steps.audit_clean.outputs.markdown }}
+          TRAP: ${{ steps.audit_trap.outputs.markdown }}
+          TYPO: ${{ steps.audit_typo.outputs.markdown }}
+        run: |
+          test "${{ steps.audit_clean.outputs.verdict }}" = clean
+          test "${{ steps.audit_trap.outputs.verdict }}" = findings
+          test "${{ steps.audit_trap.outcome }}" = failure
+          test "${{ steps.audit_typo.outputs.verdict }}" = error
+          test "${{ steps.audit_typo.outcome }}" = failure
+          grep -q "| Dataset | Format | Status | Findings |" <<< "$CLEAN"
+          grep -q "lerobot #5289" <<< "$TRAP"
+          grep -q "relia check-demos: error" <<< "$TYPO" && ! grep -q "| Dataset |" <<< "$TYPO"
