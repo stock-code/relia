@@ -121,13 +121,15 @@ def rank(trials: Iterable[Trial], resamples: int = RESAMPLES, seed: int = 0) -> 
     return Ranking(rows, paired, len(set(groups_of.values())) == 1)
 
 
-def from_episodes(episodes: Iterable) -> list[Trial]:
-    """relia rows (baseline cell only): one policy per run, paired on each episode's slot."""
-    return [
-        Trial(e.run, e.task, e.slot, float(e.success))
-        for e in episodes
-        if e.cell == ("baseline", 0.0)
-    ]
+def from_episodes(episodes: Iterable, metric: str = "success") -> list[Trial]:
+    """relia rows (baseline cell only): one policy per run, paired on each episode's slot.
+    metric "score": each row's partial credit in [0, 1] (success as 1/0 where it has none)."""
+    from relia.core.store import score
+
+    def value(e) -> float:
+        return score(e) if metric == "score" else float(e.success)
+
+    return [Trial(e.run, e.task, e.slot, value(e)) for e in episodes if e.cell == ("baseline", 0.0)]
 
 
 def _score(text: str) -> float | None:

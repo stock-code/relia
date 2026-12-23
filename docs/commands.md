@@ -43,6 +43,7 @@ relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
 relia gate arena_main/ arena_pr/ --metric score   # gate on mean partial credit in [0, 1] (IsaacLab-Arena's progress.overall_score, a scorer's value): fails when a cell's family-wise interval of the mean score change is below zero; rows without a score count by success, a side with none is exit 2
 relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also evaluation outputs (relia rank ckpt20k/ ckpt40k/ ckpt60k/) or one scores CSV (--policy-col, --score-col)
+relia rank arena_a/ arena_b/ arena_c/ --metric score   # rank on mean partial credit in [0, 1] (IsaacLab-Arena's progress.overall_score, a CSV score column); rows without a score count 1/0 by success, with a note; a policy with none is exit 2; not with a scores CSV (--score-col picks its column)
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
 relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR

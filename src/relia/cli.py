@@ -1080,6 +1080,9 @@ def cmd_rank(args) -> int:
 
     if bool(args.policy_col) != bool(args.score_col):
         return bad("a scores CSV needs both --policy-col and --score-col")
+    if args.metric == "score" and args.policy_col:
+        return bad("--metric score reads each row's score; a scores CSV picks its column with "
+                   "--score-col instead")  # fmt: skip
     trials, skipped, runs = [], 0, []
     paths = [Path(r) for r in args.rows]
     for path, name in zip(paths, run_names(paths), strict=True):
@@ -1094,7 +1097,21 @@ def cmd_rank(args) -> int:
                 for note in said:
                     print(f"note: {note}", file=sys.stderr)
                 runs.append(rows)
-                trials += from_episodes(rows)
+                if args.metric == "score":
+                    base = [e for e in rows if e.cell == ("baseline", 0.0)]
+                    missing = sum(e.score is None for e in base)
+                    if base and missing == len(base):
+                        return bad(
+                            f"--metric score needs rows that record a score; {name}'s "
+                            f"{len(base)} rows record none: rank on --metric success"
+                        )
+                    if missing:
+                        print(
+                            f"note: {missing} of {name}'s rows record no score: they count as "
+                            "1 for a success and 0 for a failure",
+                            file=sys.stderr,
+                        )
+                trials += from_episodes(rows, args.metric)
         except (OSError, ValueError, KeyError) as exc:
             return bad(f"{path}: can't read it ({exc})")
     assumed = any(e.params.get("seed_assumed") for rows in runs for e in rows)
@@ -1112,12 +1129,14 @@ def cmd_rank(args) -> int:
                      for i, p in enumerate(r.rows, 1)],
             "clearly_ahead": sum(seps), "total_pairs": len(seps), "paired": r.paired,
             "same_groups": r.same_groups, "skipped": skipped, "notices": notices(runs),
-            "seeds_assumed": assumed,
+            "seeds_assumed": assumed, "metric": args.metric,
         }))  # fmt: skip
         return 0
     width = max(len(p.policy) for p in r.rows)
     for note in notices(runs):
         print(note)
+    if args.metric == "score":
+        print("Ranked on mean score (partial credit, 0 to 1; success as 1/0 where a row has none).")
     print(
         f"{'rank':<5} {'policy':<{width}} {'n':>5}  "
         "mean   95% interval  rank could be  ahead of next"
@@ -2514,6 +2533,11 @@ def main(argv: list[str] | None = None) -> int:
     rk.add_argument("--group-col", help="CSV: task column; trials resample within it")
     rk.add_argument("--slot-col", help="CSV: column pairing trials across policies (seed)")
     rk.add_argument("--seed", type=int, default=0, help="resampling seed")
+    rk.add_argument(
+        "--metric", choices=("success", "score"), default="success",
+        help="score: rank on mean partial credit in [0, 1] (each row's score; success as 1/0 "
+        "where a row recorded none; a policy with no score at all is an error)",
+    )  # fmt: skip
     rk.add_argument("--json", action="store_true", help="the ranking as JSON (errors too, exit 2)")
     rk.set_defaults(fn=cmd_rank)
 
