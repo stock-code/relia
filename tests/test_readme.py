@@ -168,3 +168,19 @@ def test_the_readme_is_for_users_and_leaves_the_code_layout_to_contributing():
     for dev in ("tests/test_layout.py", "local-ci.sh", "`cli.py`", "| Folder |"):
         assert dev not in README, dev
     assert "/CONTRIBUTING.md)" in README[README.index("## Contribute") :]
+
+
+def test_front_page_names_every_stack_relia_reads():
+    intro = README.split("## Install")[0]
+    for name in ("LeRobot", "OpenPI", "GR00T", "lerobot-eval", "inspect-robots",
+                 "vla-evaluation-harness", "IsaacLab-Arena"):  # fmt: skip
+        assert name in intro, name
+    assert "https://reliarobotics.com/audit/" in README
+    assert "relia check-server " in README and "relia-robotics[server]" in README
+    for flag in ("--stats", "--markdown"):  # what check-server adds, in its own example
+        assert flag in README.split("relia check-server ")[1].split("```")[0], flag
+    status = README.split("## Status")[1].split("##")[0]
+    for name in ("vla-evaluation-harness", "IsaacLab-Arena", "lerobot-eval", "inspect-robots"):
+        assert name in status, name
+    item3 = README.split("**3.")[1].split("**4.")[0]
+    assert "norm_stats.json" in item3 and "modality.json" in item3
