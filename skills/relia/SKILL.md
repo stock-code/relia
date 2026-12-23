@@ -25,7 +25,7 @@ simulators) and run `relia <command>`, or `uv run relia <command>` from a checko
 | Rows from elsewhere (lerobot-eval, inspect-robots, AI2 vla-evaluation-harness `.sqlite` or `*_aggregate.json`, NVIDIA IsaacLab-Arena `episode_results*.jsonl` or its folder (`progress.overall_score` becomes the score), a CSV) | `relia import <path> --name <run> --out <dir>` (`--benchmark <name>` picks one benchmark of a multi-benchmark harness recording) | 0, 2 bad input or no episodes |
 | inspect-robots logs, without leaving inspect-robots | `inspect-robots analyze relia <log.json>... --json --out <dir>` (writes `reliability-card.md`; operator re-judgements count) | inspect-robots' own |
 | Is B better than A | `relia compare <a> <b> --json` (rows, or an evaluation output read directly: lerobot-eval folder, inspect-robots log, vla-evaluation-harness file, IsaacLab-Arena results, CSV; a multi-benchmark recording needs `relia import --benchmark` first) | 0 verdict printed, 2 no shared cell or bad input |
-| Several checkpoints, same seeds | `relia pick`, `relia rank --json` | 0, 2 bad input |
+| Several checkpoints, same seeds | `relia pick`, `relia rank --json` (`--metric score` ranks on mean partial credit; a policy with no score is exit 2) | 0, 2 bad input |
 | Two policies, run until clear | `relia race` (sim), `relia race-eval` (two lerobot-eval commands), `relia race-real` (an arm, with a person) | 0, 2 bad input |
 | First run of a policy in sim | `relia check --policy <ckpt> --env <env> --task <task>` (loads it, runs 2 episodes, checks known traps, estimates the time) | 0, 2 bad input |
 | Run one policy through stress cells | `relia run --policy <ckpt> --env <env> --task <task> --name <run> --out <dir>` | 0, 2 bad input |
@@ -95,7 +95,8 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   reporting that don't change this run's number, and don't count as warnings).
 - `relia rank A B ... --json`: `rows` (`rank`, `policy`, `n`, `mean`, `ci`, `rank_range`,
   `separated`, `gap_ci`), `clearly_ahead`, `total_pairs`, `paired`, `same_groups`, `skipped`,
-  `notices`, `seeds_assumed` (a lerobot-eval run recorded no seeds: pairing is by episode order).
+  `notices`, `seeds_assumed` (a lerobot-eval run recorded no seeds: pairing is by episode order),
+  `metric` (`success`, or `score` with `--metric score`: `mean` is then mean partial credit in [0, 1]).
 - `relia check-server URL --json`: `verdict` (`ok`, `failed`), `exit_code`, `transport`
   (`http-json`, `openpi-ws`, `groot-zmq`), `server_metadata`, `calls`, `warmup`, `latency_ms` (`p50`, `p95`,
   `p99`, `max`), `deadline_ms`, `action_shape`, `distinct_outputs`, `sensitivity_checked`,
