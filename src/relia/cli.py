@@ -554,6 +554,10 @@ def cmd_race_eval(args) -> int:
 
 
 def cmd_drift(args) -> int:
+    if getattr(args, "markdown", False):
+        from relia.core.cards import drift_card
+
+        return _markdown_card(cmd_drift, args, drift_card)
     from relia.core import drift
     from relia.core.demo import notices
     from relia.core.stats import wilson
@@ -580,7 +584,7 @@ def cmd_drift(args) -> int:
         base, more = load_rows(paths[1], names[1]) if args.baseline is not None else (None, [])
     except (OSError, ValueError) as exc:
         return bad(f"can't read --baseline {args.baseline}: {exc}")
-    score = args.metric == "score"
+    score, score_notes = args.metric == "score", []
     if score:  # a run with no score at all can't be watched on score
         for run_rows, label in ((rows, args.rows), (base, args.baseline)):
             if run_rows and all(e.score is None for e in run_rows):
@@ -594,6 +598,7 @@ def cmd_drift(args) -> int:
                     f"{missing} of {run_rows[0].run}'s rows record no score: they count as 1 for "
                     "a success and 0 for a failure"
                 )
+                score_notes.append(more[-1])
     for note in said + more:
         print(f"note: {note}", file=sys.stderr)
     from relia.core.store import score as score_of
@@ -639,7 +644,7 @@ def cmd_drift(args) -> int:
             "alarm_at": d.alarm_at, "e_value": d.e_value, "threshold": 1 / args.alpha,
             "baseline": p0, "n": d.n, "successes": d.successes,
             "rate": d.successes / d.n if d.n else None, **extra, "ci": ci,
-            "sentence": d.sentence, "notices": notes,
+            "sentence": d.sentence, "notices": notes, "score_notes": score_notes,
         }))  # fmt: skip
         return code
     for note in notes:
@@ -1222,6 +1227,10 @@ def cmd_rank(args) -> int:
 
 
 def cmd_gate(args) -> int:
+    if getattr(args, "markdown", False):
+        from relia.core.cards import gate_card
+
+        return _markdown_card(cmd_gate, args, gate_card)
     try:
         return _gate(args)
     except Exception as e:  # exit 1 means a measured regression; a crash must not look like one
@@ -2618,6 +2627,11 @@ def main(argv: list[str] | None = None) -> int:
         "--json", action="store_true",
         help="print the verdict as JSON; exit codes stay 0 pass, 1 regression, 2 error",
     )  # fmt: skip
+    g.add_argument(
+        "--markdown", action="store_true",
+        help="the verdict as a paste-ready Markdown card (for a merge request in any CI or an "
+        "issue); same exit codes",
+    )  # fmt: skip
     g.set_defaults(fn=cmd_gate)
 
     rk = sub.add_parser("rank", help="rank 3+ policies: rank ranges, and which gaps are real")
@@ -2942,6 +2956,11 @@ def main(argv: list[str] | None = None) -> int:
         "none; --baseline-rate is then a mean score)",
     )  # fmt: skip
     dr.add_argument("--json", action="store_true", help="verdict as JSON (errors too, exit 2)")
+    dr.add_argument(
+        "--markdown", action="store_true",
+        help="the verdict as a paste-ready Markdown card (for an issue or a deployment log); "
+        "same exit codes",
+    )  # fmt: skip
     dr.set_defaults(fn=cmd_drift)
 
     cr = sub.add_parser(
