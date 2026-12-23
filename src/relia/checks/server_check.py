@@ -558,7 +558,7 @@ def connect_when_up(url: str, timeout: float, wait: float):
             return connect(url, timeout, ping_timeout=min(timeout, max(left, 0.1)))
         except NotUp as exc:
             waited = time.monotonic() - begin
-            if waited >= wait:
+            if wait - waited < 0.02:  # a timeout can fire a moment early: no sliver of a try
                 raise NotUp(f"{exc}, after waiting {waited:.1f} s for it to start") from None
             if not told:  # a minute of silence looks like a hang
                 print(f"relia: nothing at {_shown(url)} yet, waiting up to {wait:g} s for the "

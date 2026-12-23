@@ -3,6 +3,7 @@ loading its weights, keeps that wait out of the latency, and never waits on an a
 time can't change (a refused token, a rejected observation, a bad URL)."""
 
 import json
+import re
 import socket
 import threading
 import time
@@ -83,7 +84,9 @@ def test_an_expired_wait_says_how_long_and_leaks_nothing(capsys, monkeypatch, sc
     url = f"{scheme}://127.0.0.1:{_free_port()}{tail}"
     code, got, took, err = _run(capsys, "check-server", url, "--wait", "0.3")
     assert code == 2 and 0.25 < took < 3
-    assert "could not reach" in got["error"] and "after waiting 0.3 s" in got["error"]
+    assert "could not reach" in got["error"]
+    said = re.search(r"after waiting (\d+\.\d) s for it to start", got["error"])
+    assert said and 0.3 <= float(said[1]) < 3, got["error"]  # a loaded machine takes longer
     assert "hunter2" not in got["error"] + err and "--obs" not in got["error"]
     assert main(["check-server", url, "--wait", "0.1", "--markdown"]) == 2
     out = capsys.readouterr()
@@ -219,3 +222,27 @@ def test_a_big_observation_refused_before_it_is_read_is_not_waited_on(capsys, tm
     finally:
         lst.close()
     assert code == 2 and took < 5 and "after waiting" not in got["error"]
+
+
+def test_a_ping_that_ends_a_moment_early_is_not_followed_by_a_sliver_of_a_try(monkeypatch):
+    # seen on Linux: ZeroMQ's timeout fired just before the wait ran out, so one more 0.1 s try
+    # overran the wait and the error said "no reply within 0.1 s"
+    tries, now = [], [100.0]  # our own clock: a real sleep oversleeps on macOS
+
+    class Clock:
+        monotonic = staticmethod(lambda: now[0])
+
+        @staticmethod
+        def sleep(s):
+            now[0] += s
+
+    def connect(url, timeout, ping_timeout):
+        tries.append(ping_timeout)
+        Clock.sleep(ping_timeout - 0.002)
+        raise server_check.NotUp(f"no reply to ping within {ping_timeout:.3g} s")
+
+    monkeypatch.setattr(server_check, "connect", connect)
+    monkeypatch.setattr(server_check, "time", Clock)
+    with pytest.raises(server_check.NotUp, match=r"within 0\.3 s, after waiting 0\.3 s"):
+        server_check.connect_when_up("zmq://127.0.0.1:9", 10, 0.3)
+    assert len(tries) == 1
