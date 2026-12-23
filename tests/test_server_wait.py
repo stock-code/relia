@@ -194,3 +194,28 @@ def test_guard_waits_for_the_server_then_starts_the_command(later, capsys, tmp_p
 def test_guard_server_wait_needs_a_server(capsys):
     assert main(["guard", "--server-wait", "5"]) == 2
     assert "--server-wait" in capsys.readouterr().err
+
+
+def test_a_big_observation_refused_before_it_is_read_is_not_waited_on(capsys, tmp_path):
+    # the server answers 401 and hangs up mid-upload: relia's send breaks, but the server is up
+    lst = socket.create_server(("127.0.0.1", 0))
+
+    def refuse():
+        while True:
+            try:
+                conn, _ = lst.accept()
+            except OSError:
+                return
+            conn.recv(2000)
+            conn.sendall(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+            conn.close()
+
+    threading.Thread(target=refuse, daemon=True).start()
+    obs = tmp_path / "obs.json"
+    obs.write_text(json.dumps({"image": [[[1, 2, 3]] * 400] * 400}))
+    url = f"http://127.0.0.1:{lst.getsockname()[1]}/act"
+    try:
+        code, got, took, _ = _run(capsys, "check-server", url, "--obs", str(obs), "--wait", "20")
+    finally:
+        lst.close()
+    assert code == 2 and took < 5 and "after waiting" not in got["error"]

@@ -520,17 +520,42 @@ def connect(url: str, timeout: float, ping_timeout: float | None = None):
     raise ValueError(f"{url}: give an http://, https://, ws://, wss:// or zmq:// URL")
 
 
-def connect_when_up(url: str, timeout: float, wait: float, obs: dict | None):
-    """connect(), trying again for up to WAIT seconds while the server is not up (NotUp). HTTP has
-    no connection to open, so one untimed call stands in for it. Anything else fails at once."""
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def _http_up(url: str, timeout: float) -> None:
+    """NotUp unless something answers HTTP at URL. A GET with no body: any status means up (405
+    from a POST-only endpoint too), and so does a slow answer. An observation would not do: a
+    server that refuses a big one before reading it breaks the send, which looks like not up."""
+    try:
+        urllib.request.build_opener(_NoRedirects).open(url, timeout=timeout).close()
+    except urllib.error.HTTPError as exc:
+        exc.close()
+    except TimeoutError:  # connected, no answer yet: the calls that follow have their own say
+        pass
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise NotUp(f"could not reach {url}: no connection within {timeout:g} s") from None
+        kind = NotUp if _starting(exc.reason) else ServerError
+        raise kind(f"could not reach {url}: {exc.reason}") from None
+    except ConnectionError as exc:  # accepted, then dropped without an answer
+        raise NotUp(f"could not reach {url}: {exc}") from None
+    except (http.client.HTTPException, ValueError):  # an odd answer or URL: the calls say what
+        pass
+
+
+def connect_when_up(url: str, timeout: float, wait: float):
+    """connect(), trying again for up to WAIT seconds while the server is not up (NotUp).
+    Anything else fails at once."""
     begin, delay, told = time.monotonic(), 0.1, False
     while True:
         try:  # ZeroMQ connects to anything: only ping tells, so the wait bounds it
             left = begin + wait - time.monotonic()
-            t = connect(url, timeout, ping_timeout=min(timeout, max(left, 0.1)))
-            if isinstance(t, Http):
-                t.infer(probes(obs, 1, seed=1)[0])  # not an input the timed calls send again
-            return t
+            if url.startswith(("http://", "https://")):  # connect() opens nothing yet
+                _http_up(url, timeout)
+            return connect(url, timeout, ping_timeout=min(timeout, max(left, 0.1)))
         except NotUp as exc:
             waited = time.monotonic() - begin
             if waited >= wait:
@@ -583,9 +608,7 @@ def run(
     WAIT, a server that is not up yet gets that many seconds to start (never timed).
     Raises ServerError when it can't be probed; otherwise returns the report (verdict ok or
     failed, with problems)."""
-    t = transport or (
-        connect_when_up(url, timeout, wait, obs) if wait > 0 else connect(url, timeout)
-    )
+    t = transport or (connect_when_up(url, timeout, wait) if wait > 0 else connect(url, timeout))
     try:
         sent = probes(obs, warmup + n)
         for o in sent[:warmup]:
