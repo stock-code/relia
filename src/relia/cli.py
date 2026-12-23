@@ -1659,7 +1659,6 @@ def _refuse_old_format(root: str, repo_id: str | None) -> None:
     """Stop before lerobot opens a local folder in a LeRobot format older than v3.0: lerobot's
     own refusal is a page of text for v2.1 and a NotImplementedError for anything older."""
     import json
-    import shlex
 
     try:
         version = json.loads((Path(root) / "meta/info.json").read_text())["codebase_version"]
@@ -1670,12 +1669,10 @@ def _refuse_old_format(root: str, repo_id: str | None) -> None:
         return
     msg = f"relia: {root}: a LeRobot {version} dataset; the installed lerobot reads v3.0"
     if str(version).lstrip("v").startswith("2.1"):
-        named = repo_id if repo_id and repo_id != "local/dataset" else "<owner/name>"  # the default
-        msg += (
-            "; convert it with: python -m lerobot.scripts.convert_dataset_v21_to_v30 "
-            f"--repo-id={named} --root={shlex.quote(root)} "
-            "--push-to-hub=false"
-        )
+        from relia.checks.dataset_stats import convert_command
+
+        named = repo_id if repo_id and repo_id != "local/dataset" else None  # the default
+        msg += "; convert it with: " + convert_command(named, root)
     else:
         msg += "; lerobot converts to v3.0 from v2.1 only"
     raise SystemExit(msg)

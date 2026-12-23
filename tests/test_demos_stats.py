@@ -187,6 +187,7 @@ def test_a_v21_dataset_without_stats_json_gets_the_convert_command(monkeypatch, 
     err = capsys.readouterr().err
     assert "v2.1" in err and "no meta/stats.json" in err
     assert "convert_dataset_v21_to_v30 --repo-id=someone/old_set" in err
+    assert "--push-to-hub=false" in err  # lerobot's converter pushes by default
     # a local v2.1 folder says the same, not "is this a LeRobot dataset folder?"
     (tmp_path / "meta").mkdir()
     (tmp_path / "meta" / "info.json").write_text(json.dumps(info))
@@ -194,3 +195,4 @@ def test_a_v21_dataset_without_stats_json_gets_the_convert_command(monkeypatch, 
     err = capsys.readouterr().err
     assert "v2.1" in err and "convert_dataset_v21_to_v30" in err
     assert "is this a LeRobot dataset folder" not in err
+    assert f"--root={tmp_path}" in err and "--push-to-hub=false" in err

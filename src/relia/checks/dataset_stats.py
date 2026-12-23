@@ -48,17 +48,29 @@ def load(root: str) -> tuple[dict, dict]:
             raise ValueError(f"{root}: no meta/info.json (is this a LeRobot dataset folder?)")
         info = _json((meta / "info.json").read_text(), f"{root}/meta/info.json")
         if not (meta / "stats.json").exists():
-            raise ValueError(_no_stats(root, info, "<owner/name>"))
+            raise ValueError(_no_stats(root, info, None, root))
         return info, _json((meta / "stats.json").read_text(), f"{root}/meta/stats.json")
     repo, rev = _hub(root)
     info = _fetch(repo, rev, "info.json")
     stats = _fetch(repo, rev, "stats.json", missing_ok=True)
     if stats is None:
-        raise ValueError(_no_stats(repo, info, repo))
+        raise ValueError(_no_stats(repo, info, repo, None))
     return info, stats
 
 
-def _no_stats(where: str, info: dict, repo_id: str) -> str:
+def convert_command(repo_id: str | None, root: str | None) -> str:
+    """lerobot's v2.1 -> v3.0 converter for this dataset. --push-to-hub=false always: the
+    converter pushes to the Hub by default."""
+    import shlex
+
+    cmd = "python -m lerobot.scripts.convert_dataset_v21_to_v30 "
+    cmd += f"--repo-id={repo_id or '<owner/name>'}"
+    if root is not None:
+        cmd += f" --root={shlex.quote(root)}"
+    return cmd + " --push-to-hub=false"
+
+
+def _no_stats(where: str, info: dict, repo_id: str | None, root: str | None) -> str:
     """Why a dataset with meta/info.json has no meta/stats.json, and what to do: LeRobot v2.1
     keeps per-episode stats in meta/episodes_stats.jsonl and writes no stats.json."""
     version = str(info.get("codebase_version", "an unknown version"))
@@ -66,8 +78,7 @@ def _no_stats(where: str, info: dict, repo_id: str) -> str:
     if version.lstrip("v").startswith("2.1"):
         return msg + (
             " (v2.1 keeps per-episode stats in meta/episodes_stats.jsonl); convert it to v3.0 "
-            f"with: python -m lerobot.scripts.convert_dataset_v21_to_v30 --repo-id={repo_id}, "
-            "then check the converted copy"
+            f"with: {convert_command(repo_id, root)}, then check the converted copy"
         )
     return msg + ", so there are no normalization stats to check"
 
