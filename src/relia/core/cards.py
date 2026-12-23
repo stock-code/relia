@@ -1,4 +1,4 @@
-"""Paste-ready Markdown cards for check-demos, check-server and guard (`--markdown`).
+"""Paste-ready Markdown cards for check-demos, check-eval, check-server and guard (`--markdown`).
 
 Each card is drawn from the same report the command prints with `--json`, so the two never
 disagree; the caller scrubs the server token from the finished text."""
@@ -87,6 +87,25 @@ def demos_card(d: dict, code: int) -> str:
     body.insert(2, f"| Dataset | {cell(d['dataset'])} |")
     out = [f"### relia check-demos: {verdict}", "", *body]
     return "\n".join([*out, *_metadata(d["metadata_findings"])])
+
+
+def eval_card(d: dict, code: int, env: str | None = None) -> str:
+    """check-eval: known setup traps in a lerobot-eval command (each with its lerobot issue
+    link), then notes that don't change the run's number. FAIL only under --strict (exit 1)."""
+    n = len(d["warnings"])
+    title = "PASS" if not n else "FAIL" if code else f"{n} trap{'s' * (n != 1)} found"
+    rows = [("Policy", d["policy"]), ("Env", env or "not given (--env.type)"),
+            ("Traps", n), ("Notes", len(d["notes"]))]  # fmt: skip
+    out = [f"### relia check-eval: {title}", "", *_table(rows), ""]
+    if n:
+        out += [f"{n} thing{'s' * (n != 1)} to fix before this run counts:", "",
+                *(cell(w["line"]) for w in d["warnings"])]  # fmt: skip
+    else:
+        out.append("No known traps found in this command.")
+    if d["notes"]:
+        out += ["", "Worth knowing (does not change this run's number; --strict ignores it):", "",
+                *(cell(x["line"]) for x in d["notes"])]  # fmt: skip
+    return "\n".join(out)
 
 
 def server_card(r: dict, code: int) -> str:

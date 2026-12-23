@@ -869,6 +869,15 @@ def cmd_check_eval(args) -> int:
 
     from relia.checks.preflight import load_config, notes, parse, preflight
 
+    if args.markdown:
+        from relia.core.cards import eval_card
+
+        try:
+            env = parse(shlex.split(args.cmd)).get("env.type") or None
+        except ValueError:  # an unmatched quote: the run below says so, exit 2
+            env = None
+        return _markdown_card(cmd_check_eval, args, lambda d, c: eval_card(d, c, env=env))
+
     def bad(msg: str) -> int:
         if args.json:
             return _json_error(msg)
@@ -3003,16 +3012,24 @@ def main(argv: list[str] | None = None) -> int:
     ce.add_argument("cmd", help="the lerobot-eval command, quoted")
     ce.add_argument("--strict", action="store_true", help="exit 1 if anything is found (for CI)")
     ce.add_argument("--json", action="store_true", help="warnings as JSON (errors too, exit 2)")
+    ce.add_argument(
+        "--markdown",
+        action="store_true",
+        help="a paste-ready Markdown card (PR, issue) instead of text",
+    )
     ce.set_defaults(fn=cmd_check_eval)
 
     im = sub.add_parser(
         "import",
-        help="turn lerobot-eval output, an inspect-robots log or a CSV into rows for compare/gate",
+        help="turn lerobot-eval, inspect-robots, vla-evaluation-harness or IsaacLab-Arena output, "
+        "or a CSV, into rows for compare/gate",
     )
     im.add_argument(
         "path",
-        help="a lerobot-eval output folder (or eval_info.json), an inspect-robots log, or a .csv "
-        "with a success column (optional: seed or episode, task, axis, severity, label, steps)",
+        help="a lerobot-eval output folder (or eval_info.json), an inspect-robots log, a "
+        "vla-evaluation-harness recording or aggregate JSON, an IsaacLab-Arena output folder "
+        "(or episode_results*.jsonl), or a .csv with a success column (optional: seed or "
+        "episode, task, axis, severity, label, steps)",
     )
     im.add_argument("--name", required=True, help="run name for these rows")
     im.add_argument("--policy", help="the checkpoint evaluated (needed for lerobot-eval output)")
