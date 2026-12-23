@@ -109,3 +109,14 @@ def test_isaaclab_arena_folders_gate_on_score_directly(tmp_path, capsys):
     assert main(["gate", str(a), str(b), "--metric", "score", "--json"]) == 1
     got = json.loads(capsys.readouterr().out)
     assert got["verdict"] == "fail" and got["cells"][0]["paired"] is True
+
+
+def test_a_few_episodes_with_no_spread_never_fail_the_build(tmp_path, capsys):
+    a = rows(tmp_path, "main", [1.0, 1.0])
+    b = rows(tmp_path, "pr", [0.9, 0.9])
+    assert main(["gate", str(a), str(b), "--metric", "score", "--json"]) == 0
+    cell = json.loads(capsys.readouterr().out)["cells"][0]
+    assert cell["verdict"] == "unsettled"
+    c = rows(tmp_path, "c", [1.0] * 40)
+    d = rows(tmp_path, "d", [0.9] * 40)
+    assert main(["gate", str(c), str(d), "--metric", "score"]) == 1  # 40 pairs: clear enough
