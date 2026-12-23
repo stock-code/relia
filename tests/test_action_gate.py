@@ -14,7 +14,7 @@ SCRIPT = Path(__file__).parent.parent / "scripts" / "action_gate.sh"
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 
-def run(tmp_path, main, candidate):
+def run(tmp_path, main, candidate, metric=None):
     out, summary = tmp_path / "out.txt", tmp_path / "summary.md"
     env = {
         **os.environ,
@@ -22,6 +22,7 @@ def run(tmp_path, main, candidate):
         "MAIN": main,
         "CANDIDATE": candidate,
         "ALPHA": "0.05",
+        **({"METRIC": metric} if metric is not None else {}),
         "GITHUB_OUTPUT": str(out),
         "GITHUB_STEP_SUMMARY": str(summary),
     }
@@ -130,3 +131,36 @@ def test_runs_with_one_name_on_both_sides_still_get_their_tables(tmp_path):
     assert rc == 0, log
     assert "could not build" not in summary
     assert summary.count("| Policy |") == 2 and "Current" in summary and "Candidate" in summary
+
+
+def _arena(folder, mean, seed, n=64):
+    import json
+    import random
+
+    rng = random.Random(seed)
+    recs = [
+        {"job_name": "pick", "env_id": i % 8, "episode_in_env": i // 8, "seed": 7,
+         "success": True, "episode_length": 50,
+         "progress": {"overall_score": min(1.0, max(0.0, rng.gauss(mean, 0.1)))}}
+        for i in range(n)
+    ]  # fmt: skip
+    f = folder / "pick" / "episode_results.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    return folder
+
+
+def test_metric_score_gates_isaaclab_arena_output_and_says_what_the_tables_show(tmp_path):
+    a, b = _arena(tmp_path / "base", 0.85, 1), _arena(tmp_path / "cand", 0.6, 2)
+    rc, log, out, _ = run(tmp_path, str(a), str(b))
+    assert rc == 0 and "verdict=pass" in out, log  # success alone: all succeeded
+    rc, log, out, summary = run(tmp_path, str(a), str(b), metric="score")
+    assert rc == 1 and "verdict=regressed" in out, log
+    assert "mean score" in summary and "tables below show success rates" in summary
+
+
+def test_an_unknown_metric_is_an_error_not_a_verdict(tmp_path):
+    a = cell_dir(tmp_path / "a", "baseline", "act", n=50)
+    rc, _, out, summary = run(tmp_path, str(a), str(a), metric="reward")
+    assert rc == 2 and "verdict=error" in out
+    assert "success or score" in summary and "| Policy |" not in summary

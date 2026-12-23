@@ -317,10 +317,93 @@ def _t975(df: float) -> float:
     return z + g1 / df + g2 / df**2 + g3 / df**3
 
 
-def _mean_ci(d: list[float], clusters: list | None = None) -> tuple[float, float, float]:
-    """(mean, half-width of its 95% t interval, the per-episode sd behind it). With repeated
-    clusters the standard error comes from the cluster sums (episodes from one starting state
-    are not independent)."""
+def _betacf(a: float, b: float, x: float) -> float:
+    """The continued fraction of the regularized incomplete beta function (Lentz's method)."""
+    tiny, c, d = 1e-300, 1.0, 1.0 - (a + b) * x / (a + 1)
+    d = 1 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 300):
+        for num in (
+            m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
+            -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1)),
+        ):
+            d = 1 + num * d
+            d = 1 / (d if abs(d) > tiny else tiny)
+            c = 1 + num / c
+            c = c if abs(c) > tiny else tiny
+            h *= d * c
+        if abs(d * c - 1) < 1e-14:
+            break
+    return h
+
+
+def _t_cdf(t: float, df: float) -> float:
+    """Student t's CDF, through the regularized incomplete beta function."""
+    x = df / (df + t * t)
+    a, b = df / 2, 0.5
+    lbeta = math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b)
+    front = math.exp(a * math.log(x) + b * math.log1p(-x) - lbeta)
+    tail = (
+        front * _betacf(a, b, x) / a
+        if x < (a + 1) / (a + b + 2)
+        else 1 - (front * _betacf(b, a, 1 - x) / b if x < 1 else 0.0)
+    )  # P(|T| > |t|)
+    return 1 - tail / 2 if t >= 0 else tail / 2
+
+
+def t_ppf(p: float, df: float) -> float:
+    """Student t's p quantile (p > 0.5), by bisection on the CDF; the normal one past 1e6 df."""
+    if not math.isfinite(df) or df > 1e6:
+        return norm_ppf(p)
+    if df <= 0:
+        return math.inf
+    lo, hi = 0.0, 1.0
+    while _t_cdf(hi, df) < p:
+        lo, hi = hi, hi * 2
+        if hi > 1e12:
+            return math.inf
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _t_cdf(mid, df) < p else (lo, mid)
+    return (lo + hi) / 2
+
+
+def score_diff(
+    a: list[float], b: list[float], paired: bool, clusters: list | None = None, p: float = 0.975
+) -> tuple[float, float, float, int | None]:
+    """The mean difference b - a of two policies' scores in [0, 1] and its two-sided interval at
+    quantile p (0.975: 95%): Student's t on the paired differences (cluster-robust when starting
+    states repeat), Welch's when unpaired; with the episodes per policy that would see the gap.
+    Needs 2 or more episodes per policy."""
+    na, nb = len(a), len(b)
+    ma, mb = sum(a) / na, sum(b) / nb
+    if paired:
+        if na != nb:
+            raise ValueError("paired comparison needs equal episode counts")
+        d, half, sd = _mean_ci([y - x for x, y in zip(a, b, strict=True)], clusters, p)
+        need = _score_need(d, sd)
+    else:
+        d = mb - ma
+        va = sum((x - ma) ** 2 for x in a) / max(na - 1, 1)
+        vb = sum((x - mb) ** 2 for x in b) / max(nb - 1, 1)
+        se2 = va / na + vb / nb
+        den = (va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1)
+        df = se2**2 / den if den else math.inf  # no spread at all: the gap is exact
+        half = _tq(p, df) * math.sqrt(se2)
+        need = _score_need(d, math.sqrt(va + vb))
+    return d, max(-1.0, d - half), min(1.0, d + half), need
+
+
+def _tq(p: float, df: float) -> float:
+    return _t975(df) if p == 0.975 else t_ppf(p, df)
+
+
+def _mean_ci(
+    d: list[float], clusters: list | None = None, p: float = 0.975
+) -> tuple[float, float, float]:
+    """(mean, half-width of its t interval at quantile p (95% by default), the per-episode sd
+    behind it). With repeated clusters the standard error comes from the cluster sums (episodes
+    from one starting state are not independent)."""
     n = len(d)
     m = sum(d) / n
     sd = math.sqrt(sum((x - m) ** 2 for x in d) / (n - 1)) if n > 1 else 0.0
@@ -332,7 +415,7 @@ def _mean_ci(d: list[float], clusters: list | None = None) -> tuple[float, float
         g = len(sums)
         se = math.sqrt(g / (g - 1) * sum(v * v for v in sums.values())) / n if g > 1 else math.inf
         df = g - 1
-    return m, _t975(df) * se, sd
+    return m, _tq(p, df) * se, sd
 
 
 def _score_need(gap: float, sd: float, power_z: float = 0.8416) -> int | None:
@@ -364,21 +447,7 @@ def compare_scores(
             "needed for an interval."
         )
         return Verdict("can't tell yet", d, (-1.0, 1.0), None, None, sentence)
-    if paired:
-        if na != nb:
-            raise ValueError("paired comparison needs equal episode counts")
-        d, half, sd = _mean_ci([y - x for x, y in zip(a, b, strict=True)], clusters)
-        need = _score_need(d, sd)
-    else:
-        d = mb - ma
-        va = sum((x - ma) ** 2 for x in a) / max(na - 1, 1)
-        vb = sum((x - mb) ** 2 for x in b) / max(nb - 1, 1)
-        se2 = va / na + vb / nb
-        den = (va / na) ** 2 / (na - 1) + (vb / nb) ** 2 / (nb - 1)
-        df = se2**2 / den if den else math.inf  # no spread at all: the gap is exact
-        half = _t975(df) * math.sqrt(se2)
-        need = _score_need(d, math.sqrt(va + vb))
-    lo, hi = max(-1.0, d - half), min(1.0, d + half)
+    d, lo, hi, need = score_diff(a, b, paired, clusters)
     an, bn = names
     pts = f"{abs(d) * 100:.0f} points of mean score"
     ci = f"95% interval {signed_points(lo)} to {signed_points(hi)} points"

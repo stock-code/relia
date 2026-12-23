@@ -84,6 +84,18 @@ jobs:
         with:
           main: rows/main
           candidate: rows/no_such_run
+      - id: arena_success
+        uses: ./
+        with:
+          main: rows/arena/main
+          candidate: rows/arena/lower
+      - id: arena_score
+        uses: ./
+        continue-on-error: true
+        with:
+          main: rows/arena/main
+          candidate: rows/arena/lower
+          metric: score
       - name: the gate passes an equal candidate and fails a clearly worse one
         run: |
           test "${{ steps.same.outputs.verdict }}" = pass
@@ -92,6 +104,14 @@ jobs:
           test "${{ steps.cells.outputs.verdict }}" = pass
           test "${{ steps.typo.outputs.verdict }}" = error
           test "${{ steps.typo.outcome }}" = failure
+      - name: on IsaacLab-Arena output, metric score sees a drop that success alone can't
+        env:
+          SCORE: ${{ steps.arena_score.outputs.markdown }}
+        run: |
+          test "${{ steps.arena_success.outputs.verdict }}" = pass
+          test "${{ steps.arena_score.outputs.verdict }}" = regressed
+          test "${{ steps.arena_score.outcome }}" = failure
+          grep -q "mean score" <<< "$SCORE"
       - name: the markdown output has the rates table on a verdict and the error otherwise
         env:
           SAME: ${{ steps.same.outputs.markdown }}

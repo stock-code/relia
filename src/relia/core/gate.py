@@ -4,6 +4,10 @@ A gate that fails at random gets switched off, so it fails only on clear evidenc
 candidate is worse in some cell (shared axis and severity) by a 95% family-wise interval, which
 widens with the number of cells checked (Bonferroni). Cells it can't settle are listed, with the
 episodes that would settle them, but never fail the build.
+
+With metric="score" each cell compares mean partial credit in [0, 1] (store.score) instead: the
+interval of the mean difference (Student's t on paired differences, Welch's when unpaired) at the
+same family-wise level.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from relia.core.stats import (
     norm_ppf,
     repeats,
     scale_need,
+    score_diff,
     signed_points,
     trials_needed,
     trials_needed_paired,
@@ -33,12 +38,17 @@ class GateResult:
 
 
 def gate(
-    main: list[store.Episode], candidate: list[store.Episode], alpha: float = 0.05
+    main: list[store.Episode],
+    candidate: list[store.Episode],
+    alpha: float = 0.05,
+    metric: str = "success",
 ) -> GateResult:
     cm, cc = cells(main), cells(candidate)
     shared = shared_cells(cm, cc)
     if not shared:
         return GateResult(False, ["no shared cells: run both policies on the same axes"])
+    if metric == "score":
+        return _gate_scores(cm, cc, shared, alpha)
     z = norm_ppf(1 - alpha / (2 * len(shared)))
     ok, lines, cells_out = True, [], []
     for axis, sev in shared:
@@ -88,4 +98,50 @@ def gate(
         else:
             cell["verdict"] = "ok"
             lines.append(f"ok          {name}: {rates}, {diff}")
+    return GateResult(ok, lines, cells_out)
+
+
+def _gate_scores(cm, cc, shared, alpha: float) -> GateResult:
+    """gate on mean score: a cell regresses when its family-wise interval of the mean score
+    difference lies below zero."""
+    q = 1 - alpha / (2 * len(shared))
+    ok, lines, cells_out = True, [], []
+    for axis, sev in shared:
+        a, b, paired = pair(cm[(axis, sev)], cc[(axis, sev)], value=store.score)
+        clusters = starts(cm[(axis, sev)], cc[(axis, sev)]) if paired else None
+        ma, mb = sum(a) / len(a), sum(b) / len(b)
+        name = cell_name(axis, sev)
+        cell = {
+            "cell": name, "axis": axis, "severity": sev, "paired": paired,
+            "n_main": len(a), "n_candidate": len(b), "mean_main": ma, "mean_candidate": mb,
+            "diff_ci": None, "episodes_needed": None,
+        }  # fmt: skip
+        cells_out.append(cell)
+        means = f"mean score {ma:.2f} -> {mb:.2f} (n={len(a)}/{len(b)})"
+        if (len(a) if paired else min(len(a), len(b))) < 2:  # no spread to measure
+            cell["verdict"] = "unsettled"
+            lines.append(f"unsettled   {name}: {means}; 2 or more episodes per policy are needed")
+            continue
+        _, lo, hi, need = score_diff(a, b, paired, clusters, q)
+        cell["diff_ci"] = [lo, hi]
+        diff = f"change {signed_points(lo)} to {signed_points(hi)} points"
+        if hi < 0:
+            ok = False
+            cell["verdict"] = "regression"
+            lines.append(f"REGRESSION  {name}: {means}, {diff}")
+        elif lo > 0:
+            cell["verdict"] = "better"
+            lines.append(f"better      {name}: {means}, {diff}")
+        elif mb < ma:
+            more = ""
+            if paired and repeats(clusters) and len(set(clusters or [])) < 2:
+                more = "; one starting state: more starting states would settle it, not episodes"
+            elif need:
+                more = f"; ~{need} episodes each would settle it"
+                cell["episodes_needed"] = need
+            cell["verdict"] = "unsettled"
+            lines.append(f"unsettled   {name}: {means}, {diff}{more}")
+        else:
+            cell["verdict"] = "ok"
+            lines.append(f"ok          {name}: {means}, {diff}")
     return GateResult(ok, lines, cells_out)

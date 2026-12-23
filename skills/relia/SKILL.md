@@ -30,7 +30,7 @@ simulators) and run `relia <command>`, or `uv run relia <command>` from a checko
 | First run of a policy in sim | `relia check --policy <ckpt> --env <env> --task <task>` (loads it, runs 2 episodes, checks known traps, estimates the time) | 0, 2 bad input |
 | Run one policy through stress cells | `relia run --policy <ckpt> --env <env> --task <task> --name <run> --out <dir>` | 0, 2 bad input |
 | Scripted demos on the simulated SO-101 | `relia sim-demos --out <dir>` | 0, 2 bad input |
-| CI: block a regression | `relia gate <main rows> <candidate rows> --json` | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
+| CI: block a regression | `relia gate <main rows> <candidate rows> --json` (rows or an evaluation output, as compare; `--metric score` gates on mean partial credit in [0, 1], and a side with no score is exit 2; the GitHub Action takes `metric: score`) | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
 | Do stored rows still reproduce | `relia verify <rows> --batches 10` | 0 reproduced, 1 some differ, 2 bad input |
 | After deployment | `relia drift <rows> --baseline <run> --json` | 0 no alarm, 1 alarm, 2 bad input |
 | A page to share | `relia report <rows...>`, or `--markdown` for a card, `--json` for data | 0, 2 bad input |
@@ -77,9 +77,11 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `not_checked`. Keys sorted, no clock: the same rows give the same bytes. Errors: exit 2 with
   `verdict` `error`; `--json` with `--markdown` exits 2.
 - `relia gate MAIN CANDIDATE --json`: `verdict` (`pass`, `fail`, `error`), `exit_code`,
-  `cells` (one per shared axis and severity: `cell`, `n_main`, `n_candidate`, `k_main`,
-  `k_candidate`, `rate_main`, `rate_candidate`, `diff_ci`, `verdict` = `regression`, `better`,
-  `unsettled` or `ok`, `episodes_needed`), `lines`, `notices`, `setup_differs`.
+  `metric` (`success` or `score`), `cells` (one per shared axis and severity: `cell`, `n_main`,
+  `n_candidate`, `k_main`, `k_candidate`, `rate_main`, `rate_candidate`, `diff_ci`, `verdict` =
+  `regression`, `better`, `unsettled` or `ok`, `episodes_needed`; under `--metric score`
+  `mean_main` and `mean_candidate` replace the counts and rates, and `diff_ci` is null when a
+  side has fewer than 2 episodes), `lines`, `notices`, `setup_differs`.
 - `relia drift ROWS --baseline RUN --json` (or `--baseline-rate 0.85`): `verdict` (`alarm`,
   `ok`, `error`), `exit_code`, `alarm_at` (episodes seen when it fired, else null), `e_value`,
   `threshold` (1/alpha), `baseline`, `n`, `successes`, `rate`, `ci` (95% Wilson), `sentence`,

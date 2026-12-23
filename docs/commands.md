@@ -40,6 +40,7 @@ relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says 
 relia compare runs/a runs/b --metric score   # partial credit: mean score in [0, 1] per row (a CSV score column, an inspect-robots progress scorer); rows without one count success as 1/0, and it says how many; --sequential works on scores too
 relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit 1 on a clear regression
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass
+relia gate arena_main/ arena_pr/ --metric score   # gate on mean partial credit in [0, 1] (IsaacLab-Arena's progress.overall_score, a scorer's value): fails when a cell's family-wise interval of the mean score change is below zero; rows without a score count by success, a side with none is exit 2
 relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are real; also evaluation outputs (relia rank ckpt20k/ ckpt40k/ ckpt60k/) or one scores CSV (--policy-col, --score-col)
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
@@ -57,12 +58,17 @@ clear regression ([action.yml](../action.yml)):
   with:
     main: runs/main/episodes.jsonl
     candidate: runs/candidate/episodes.jsonl
+    metric: success   # or score: mean partial credit in [0, 1]
 ```
 
-For per-cell `relia pick` folders, give one path or glob per line; the `verdict` output is
-`error` on bad input. The job's step summary (and the `markdown` output) shows the verdict and,
+`main` and `candidate` take what `relia gate` reads: relia rows, a lerobot-eval output, an
+inspect-robots log, a vla-evaluation-harness `.sqlite` or `*_aggregate.json`, an IsaacLab-Arena
+results folder, or a per-episode CSV. For per-cell `relia pick` folders, give one path or glob per
+line; the `verdict` output is `error` on bad input, an unknown `metric` included. The job's step summary (and the `markdown` output) shows the verdict and,
 on pass or regressed, a table of both runs' success rates with 95% intervals from
-`relia report --markdown`; on bad input it shows the error, never a table. It needs no token.
+`relia report --markdown`; on bad input it shows the error, never a table. With `metric: score`
+the verdict lines carry the mean scores and the summary says the tables show success rates. It
+needs no token.
 
 ## Real robot (SO-101)
 
