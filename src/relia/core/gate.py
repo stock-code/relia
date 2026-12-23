@@ -21,6 +21,7 @@ from relia.core.stats import (
     clustered_paired,
     newcombe_diff,
     newcombe_paired,
+    no_spread,
     norm_ppf,
     repeats,
     scale_need,
@@ -126,7 +127,7 @@ def _gate_scores(cm, cc, shared, alpha: float) -> GateResult:
         _, lo, hi, need = score_diff(a, b, paired, clusters, q)
         cell["diff_ci"] = [lo, hi]
         n = len(a) if paired else min(len(a), len(b))
-        if hi - lo == 0 and n < NO_SPREAD_MIN:  # identical gaps: few episodes don't prove it
+        if no_spread(lo, hi) and n < NO_SPREAD_MIN:  # identical gaps: few don't prove it
             cell["verdict"] = "unsettled"
             lines.append(
                 f"unsettled   {name}: {means}; the scores have no spread, so {n} episodes "

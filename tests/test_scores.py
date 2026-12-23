@@ -208,5 +208,21 @@ def test_scores_with_no_spread_need_30_episodes_before_a_verdict(paired):
         same = compare_scores([0.4] * n, [0.4] * n, paired=paired)
         assert same.decision == "can't tell yet", (n, same.sentence)
     assert compare_scores([0.2] * 30, [0.5] * 30, paired=paired).decision == "B better"
+    # float noise is no spread either: 0.5 - 0.2 and 0.7 - 0.4 differ only in the last bit
+    v = compare_scores([0.2, 0.4], [0.5, 0.7], paired=True)
+    assert v.decision == "can't tell yet", v.sentence
+    # nor is a spread too small to print: gaps 0.3 and 0.3000001 read "+30 to +30"
+    v = compare_scores([0.1, 0.1], [0.4, 0.4000001], paired=True)
+    assert v.decision == "can't tell yet", v.sentence
     # a spread on either side is measured as before
     assert compare_scores([0.2, 0.4] * 3, [0.5, 0.7] * 3, paired=False).decision != "can't tell yet"
+
+
+def test_gate_score_floor_ignores_float_noise(tmp_path, capsys):
+    from relia.core.gate import gate
+
+    def rows(run, scores):
+        return [replace(ep(run, seed=i), score=s) for i, s in enumerate(scores)]
+
+    v = gate(rows("main", [0.5, 0.7]), rows("cand", [0.2, 0.4]), metric="score")
+    assert v.ok and "no spread" in "\n".join(v.lines), v.lines
