@@ -33,6 +33,7 @@ def test_links_work_on_pypi_too():
 
 def test_browser_tools_and_grouped_commands():
     for url in ("https://reliarobotics.com/check/", "https://reliarobotics.com/calculator/",
+                "https://reliarobotics.com/audit/", "https://reliarobotics.com/preflight/",
                 "https://reliarobotics.com/demo/report"):  # fmt: skip
         assert url in README, url
     groups = (
