@@ -576,39 +576,73 @@ def cmd_drift(args) -> int:
         base, more = load_rows(paths[1], names[1]) if args.baseline is not None else (None, [])
     except (OSError, ValueError) as exc:
         return bad(f"can't read --baseline {args.baseline}: {exc}")
+    score = args.metric == "score"
+    if score:  # a run with no score at all can't be watched on score
+        for run_rows, label in ((rows, args.rows), (base, args.baseline)):
+            if run_rows and all(e.score is None for e in run_rows):
+                return bad(
+                    f"--metric score needs rows that record a score; {label}'s {len(run_rows)} "
+                    "rows record none: watch it on --metric success"
+                )
+            missing = sum(e.score is None for e in run_rows or [])
+            if missing:
+                more.append(
+                    f"{missing} of {run_rows[0].run}'s rows record no score: they count as 1 for "
+                    "a success and 0 for a failure"
+                )
     for note in said + more:
         print(f"note: {note}", file=sys.stderr)
+    from relia.core.store import score as score_of
+
     if base is not None:
         if not base:
             return bad(f"{args.baseline} has no episodes")
-        p0 = drift.baseline_from(sum(e.success for e in base), len(base))
+        if score:
+            try:
+                p0 = drift.baseline_from_scores([score_of(e) for e in base])
+            except ValueError as exc:
+                return bad(f"{args.baseline}: {exc}; give --baseline-rate")
+        else:
+            p0 = drift.baseline_from(sum(e.success for e in base), len(base))
         if not 0 < p0 < 1:
             return bad(
-                f"the lower end of {args.baseline}'s 95% interval is {p0:.0%}, so there is no rate "
-                "to hold; give --baseline-rate"
+                f"the lower end of {args.baseline}'s 95% interval is {p0:.0%}, so there is no "
+                f"{'mean score' if score else 'rate'} to hold; give --baseline-rate"
             )
     else:
         p0 = args.baseline_rate
         if not 0 < p0 < 1:
             return bad(f"--baseline-rate must be strictly between 0 and 1, got {p0}")
-    d = drift.monitor([e.success for e in rows], p0, args.alpha)
+    if score:
+        vals = [score_of(e) for e in rows]
+        d = drift.monitor_scores(vals, p0, args.alpha)
+    else:
+        d = drift.monitor([e.success for e in rows], p0, args.alpha)
     notes = notices([rows]) if rows else []
     code = 1 if d.alarm_at is not None else 0
     if args.json:
         import json
 
         ci = list(wilson(d.successes, d.n)) if d.n else None
+        extra = {}
+        if score:
+            seen = vals[: d.n]
+            sci = drift.score_ci(seen)
+            ci = list(sci) if sci else None
+            extra = {"mean_score": d.mean}
         print(json.dumps({
-            "verdict": "alarm" if code else "ok", "exit_code": code, "alarm_at": d.alarm_at,
-            "e_value": d.e_value, "threshold": 1 / args.alpha, "baseline": p0, "n": d.n,
-            "successes": d.successes, "rate": d.successes / d.n if d.n else None, "ci": ci,
+            "verdict": "alarm" if code else "ok", "exit_code": code, "metric": args.metric,
+            "alarm_at": d.alarm_at, "e_value": d.e_value, "threshold": 1 / args.alpha,
+            "baseline": p0, "n": d.n, "successes": d.successes,
+            "rate": d.successes / d.n if d.n else None, **extra, "ci": ci,
             "sentence": d.sentence, "notices": notes,
         }))  # fmt: skip
         return code
     for note in notes:
         print(note)
     if base is not None:
-        print(f"baseline: {p0:.1%}, the lower end of the 95% interval of {len(base)} episodes")
+        what = f"mean score {p0:.3f}" if score else f"{p0:.1%}"
+        print(f"baseline: {what}, the lower end of the 95% interval of {len(base)} episodes")
     print(d.sentence)
     return code
 
@@ -2885,6 +2919,12 @@ def main(argv: list[str] | None = None) -> int:
     dr.add_argument("--baseline-rate", type=float, help="success rate to hold, e.g. 0.85")
     dr.add_argument("--baseline", help="earlier run whose 95%% lower bound is the baseline")
     dr.add_argument("--alpha", type=float, default=0.05)
+    dr.add_argument(
+        "--metric", choices=("success", "score"), default="success",
+        help="success (default) or score: watch mean partial credit in [0, 1] (each row's score, "
+        "such as IsaacLab-Arena's progress.overall_score; success as 1/0 where a row recorded "
+        "none; --baseline-rate is then a mean score)",
+    )  # fmt: skip
     dr.add_argument("--json", action="store_true", help="verdict as JSON (errors too, exit 2)")
     dr.set_defaults(fn=cmd_drift)
 
