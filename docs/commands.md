@@ -27,6 +27,7 @@ relia import logs/run.json --name pi05_arm --out runs/pi05_arm   # an inspect-ro
 inspect-robots analyze relia logs/a.json logs/b.json --out cards   # the same verdicts inside inspect-robots: intervals, paired verdict, rank, card
 relia import episodes.csv --name mine --out runs/mine   # any per-episode CSV: success, optional seed, task, axis, severity, label
 relia import recording-<eval_id>.sqlite --name oft --out runs/oft   # AI2 vla-evaluation-harness (or its <benchmark>_aggregate.json); --benchmark picks one of several
+relia import arena_out/ --name gr00t --out runs/gr00t   # NVIDIA IsaacLab-Arena: every episode_results[_rebuild<N>][_rank<M>].jsonl under the folder (report/ skipped); task = job_name (else the folder); pairs on (task, rebuild, rank, env_id, episode_in_env), assuming the same Arena seed and number of envs; progress.overall_score becomes the [0, 1] score for --metric score; episodes with a null success are left out with a note
 relia race-eval --a "lerobot-eval <A's flags>" --b "lerobot-eval <B's flags>" --env libero \
   --out runs/race_ab --chunk 10 --max 200   # lerobot-eval on the same seeds until the test decides
 ```
@@ -44,7 +45,7 @@ relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
 relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR
 relia report runs/act runs/act_v2 --json --out bundle.json   # the report as data for CI archives and audits: rates with intervals, breaking points, labels, person-checked accuracy, verdicts, input sha256, what was not checked; same rows, same bytes
-relia compare old_eval/ new_eval/   # compare, gate, report and drift also read evaluation outputs directly: a lerobot-eval folder or eval_info.json, an inspect-robots log, a vla-evaluation-harness .sqlite or *_aggregate.json, a CSV
+relia compare old_eval/ new_eval/   # compare, gate, report and drift also read evaluation outputs directly: a lerobot-eval folder or eval_info.json, an inspect-robots log, a vla-evaluation-harness .sqlite or *_aggregate.json, an IsaacLab-Arena results folder or episode_results*.jsonl, a CSV
 relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
 ```
 

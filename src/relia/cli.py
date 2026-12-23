@@ -322,6 +322,11 @@ def _pairing_note(a, b, axis, severity, paired: bool, n: int, clusters=None) -> 
             f"Paired on episode order ({n} pairs): a run recorded no seeds, so this assumes both "
             "used the same lerobot-eval --seed; if not, relia import --seed pairs them right."
         )
+    elif paired and any((e.setup or {}).get("source") == "isaaclab-arena" for e in (*a, *b)):
+        note = (
+            f"Paired on the {n} (env, episode) slots both runs share: this assumes both used the "
+            "same IsaacLab-Arena seed and number of envs, so a slot starts from the same state."
+        )
     elif paired:
         note = f"Paired on the {n} {unit} both runs share."
     if paired:
@@ -910,9 +915,16 @@ def cmd_import(args) -> int:
     if out.exists() and not args.append:
         print(f"{out} already has rows; pick a new --out, or --append another chunk")
         return 2
-    from relia.core.importer import import_inspect_robots, is_inspect_robots_log, is_vla_eval
+    from relia.core.importer import (
+        arena_files,
+        import_inspect_robots,
+        is_inspect_robots_log,
+        is_vla_eval,
+    )
 
-    if Path(args.path).suffix.lower() == ".csv":
+    if arena_files(Path(args.path)):
+        source = "isaaclab-arena"
+    elif Path(args.path).suffix.lower() == ".csv":
         source = "csv"
     elif is_vla_eval(Path(args.path)):
         source = "vla-eval"
@@ -936,6 +948,10 @@ def cmd_import(args) -> int:
             )
         elif source == "inspect-robots":
             eps = import_inspect_robots(Path(args.path), args.name, args.scorer, args.threshold)
+        elif source == "isaaclab-arena":
+            from relia.core.importer import import_isaaclab_arena
+
+            eps, vla_notes = import_isaaclab_arena(Path(args.path), args.name, args.policy)
         elif source == "vla-eval":
             from relia.core.importer import import_vla_eval
 
@@ -992,6 +1008,14 @@ def cmd_import(args) -> int:
         print(
             f"From inspect-robots: trials pair by scene and epoch; failures carry the stated "
             f"termination reason; success is {eps[0].setup['scorer']} >= {args.threshold:g}."
+        )
+    elif source == "isaaclab-arena":
+        for note in vla_notes:
+            print(f"Warning: {note}.")
+        print(
+            "From IsaacLab-Arena: rows pair with another run by (task, rebuild, rank, env_id, "
+            "episode_in_env), which assumes both runs used the same Arena seed and number of envs; "
+            "progress.overall_score is the [0, 1] score for compare --metric score."
         )
     elif source == "vla-eval":
         for note in vla_notes:
@@ -1244,7 +1268,11 @@ def _gate_json(r, main_eps, cand, alpha: float, notes: list[str]) -> int:
 def _has_rows(path: Path) -> bool:
     """A rows file, an evaluation output, or a folder holding either."""
     if path.is_dir():
-        return any((path / n).exists() for n in ("episodes.jsonl", "eval_info.json"))
+        from relia.core.importer import arena_files
+
+        return any((path / n).exists() for n in ("episodes.jsonl", "eval_info.json")) or bool(
+            arena_files(path)
+        )
     return path.exists()
 
 
@@ -1288,7 +1316,8 @@ def _gate_sides(args):
         if missing:
             return (
                 f"no rows at {', '.join(missing)} ({name}): "
-                "no such file, or a folder with no episodes.jsonl or eval_info.json"
+                "no such file, or a folder with no episodes.jsonl, eval_info.json or "
+                "episode_results*.jsonl"
             )
         notes: list[str] = []
         try:

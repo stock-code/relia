@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 from relia.core import store
@@ -544,8 +545,128 @@ def _vla_eval_rows(eps, run, policy, bench, meta, partial) -> list[store.Episode
     return rows
 
 
+# NVIDIA IsaacLab-Arena: per-episode JSONL records appended by its EpisodeRecorderManager, in
+# episode_results[_rebuild<N>][_rank<M>].jsonl, one file per job folder (report/ holds its own
+# generated pages). Each record: job_name, env_id, episode_in_env, seed, success (null when the
+# task has no success term), episode_length, and term outputs such as progress.overall_score in
+# [0, 1]. Pairing: (task, rebuild, rank, env_id, episode_in_env), as Arena's own report keys them.
+ARENA_FILE = re.compile(r"^episode_results(?:_rebuild(\d+))?(?:_rank(\d+))?\.jsonl$")
+
+
+def arena_files(path: Path) -> list[Path]:
+    """The IsaacLab-Arena results files at `path` (one file, or every one under a folder outside
+    its generated report/ pages); [] when it isn't IsaacLab-Arena output."""
+    path = Path(path)
+    if path.is_file():
+        return [path] if ARENA_FILE.match(path.name) else []
+    if not path.is_dir() or (path / "episodes.jsonl").exists():
+        return []
+    return sorted(
+        f for f in path.rglob("*.jsonl")
+        if ARENA_FILE.match(f.name) and f.relative_to(path).parts[0] != "report"
+    )  # fmt: skip
+
+
+def _int(v) -> int | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return None
+
+
+def import_isaaclab_arena(
+    path: Path, run: str, policy: str | None = None
+) -> tuple[list[store.Episode], list[str]]:
+    """Rows and notes for IsaacLab-Arena results. Raises ValueError for a line that isn't a JSON
+    record with integer env_id and episode_in_env, an episode recorded twice, or no outcomes."""
+    path = Path(path)
+    root = path if path.is_dir() else path.parent
+    files = arena_files(path)
+    if not files:
+        raise ValueError(f"{path}: no IsaacLab-Arena episode_results*.jsonl files")
+    rows, seen, no_outcome, bad_score, seeds = [], set(), 0, 0, set()
+    for f in files:
+        rebuild, rank = (int(g) if g else None for g in ARENA_FILE.match(f.name).groups())
+        rebuild = rebuild or 0
+        folder = str(f.parent.relative_to(root)) if f.parent != root else ""
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            where = f"{f}:{n}"
+            try:
+                r = json.loads(line)
+            except ValueError:
+                raise ValueError(f"{where}: not a JSON record") from None
+            if not isinstance(r, dict):
+                raise ValueError(f"{where}: not a JSON object")
+            env_id, ep = _int(r.get("env_id")), _int(r.get("episode_in_env"))
+            if env_id is None or ep is None or env_id < 0 or ep < 0:
+                raise ValueError(f"{where}: needs integer env_id and episode_in_env")
+            job = r.get("job_name")
+            task = job if isinstance(job, str) and job else folder or "(ungrouped)"
+            key = (task, rebuild, rank, env_id, ep)
+            if key in seen:
+                raise ValueError(
+                    f"{where}: episode {ep} of env {env_id} ({task}) appears twice: can't pair it"
+                )
+            seen.add(key)
+            ok = r.get("success")
+            if not isinstance(ok, bool):
+                no_outcome += 1
+                continue
+            progress = r.get("progress") if isinstance(r.get("progress"), dict) else {}
+            raw = progress.get("overall_score")
+            score = _unit_score(raw)
+            bad_score += raw is not None and score is None
+            if r.get("seed") is not None:
+                seeds.add(r.get("seed"))
+            length = _int(r.get("episode_length"))
+            rows.append(
+                store.Episode(
+                    run=run, policy=policy or "unknown", env="isaaclab-arena", task=task,
+                    seed=_arena_seed(rebuild, rank, env_id, ep, where), axis="baseline",
+                    severity=0.0, success=ok, steps=length or 0, rewards=[], score=score,
+                    params={"rebuild_index": rebuild, "rank_index": rank, "env_id": env_id,
+                            "episode_in_env": ep},
+                    setup={"source": "isaaclab-arena", "eval_seed": r.get("seed"),
+                           "instruction": r.get("language_instruction")},
+                )
+            )  # fmt: skip
+    if not rows:
+        what = f"{no_outcome} episodes recorded no success outcome" if no_outcome else "no episodes"
+        raise ValueError(f"{path}: {what} (is a success term configured?): nothing to compare")
+    notes = []
+    if no_outcome:
+        many = no_outcome != 1
+        notes.append(
+            f"{no_outcome} episode{'s' * many} recorded no success outcome (null) and "
+            f"{'are' if many else 'is'} left out"
+        )
+    if bad_score:
+        notes.append(
+            f"{bad_score} progress.overall_score value{'s' * (bad_score != 1)} outside [0, 1] "
+            "or not a number: those episodes count by success only"
+        )
+    if len(seeds) > 1:
+        notes.append(f"several seeds in one run ({', '.join(map(str, sorted(seeds, key=str)))})")
+    return rows, notes
+
+
+def _arena_seed(rebuild: int, rank: int | None, env_id: int, ep: int, where: str) -> int:
+    """One integer per (rebuild, rank, env, episode): the pairing key two runs share."""
+    if ep >= 100_000 or env_id >= 100_000 or rebuild >= 1000 or (rank or 0) >= 999:
+        raise ValueError(f"{where}: an index too large to pair on")
+    part = 0 if rank is None else rank + 1
+    return ((rebuild * 1000 + part) * 100_000 + env_id) * 100_000 + ep
+
+
 def _source(path: Path) -> str | None:
     """Which reader a path needs: None for relia's own rows (episodes.jsonl, or a folder of it)."""
+    if arena_files(path):
+        return "isaaclab-arena"
     if path.is_dir():
         if (path / "episodes.jsonl").exists() or not (path / "eval_info.json").exists():
             return None
@@ -625,6 +746,8 @@ def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], 
         eps = import_csv(path, run)
     elif source == "inspect-robots":
         eps = import_inspect_robots(path, run)
+    elif source == "isaaclab-arena":
+        eps, notes = import_isaaclab_arena(path, run)
     elif source == "vla-eval":
         try:
             eps, notes = import_vla_eval(path, run)

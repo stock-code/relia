@@ -68,8 +68,9 @@ relia report relia-demo/current relia-demo/candidate --markdown   # a table for 
 ```
 
 For your own results, point the same commands at the two `lerobot-eval` output folders. An
-inspect-robots log, an AI2 vla-evaluation-harness recording or `*_aggregate.json`, or a CSV with
-one row per episode works the same way:
+inspect-robots log, an AI2 vla-evaluation-harness recording or `*_aggregate.json`, an
+IsaacLab-Arena results folder (`episode_results*.jsonl`), or a CSV with one row per episode works
+the same way:
 
 ```bash
 relia compare <old eval folder> <new eval folder>
