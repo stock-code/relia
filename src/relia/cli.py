@@ -895,7 +895,7 @@ def cmd_check_eval(args) -> int:
     if not warnings:
         print(
             "No known traps found in this command (checked: lerobot #5373, #5185, #4578, "
-            "#4614, #5118, #5375, #5525, #5316, #5276, #5384, X-VLA control mode, "
+            "#4614, #5118, #5375, #5525, #5316, #5276, #5384, #5830, X-VLA control mode, "
             "LIBERO starting states)."
         )
     else:

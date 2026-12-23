@@ -35,12 +35,34 @@ ENV_FACTS = {
     "libero": EnvFacts((360, 360), ("observation.images.image", "observation.images.image2"), True),
     "aloha": EnvFacts((480, 640), ("observation.images.top",), False, "AlohaInsertion-v0"),
     "pusht": EnvFacts((96, 96), ("observation.image",), False, "PushT-v0"),
+    # MetaworldEnv renders MuJoCo's 480x480 whatever size is asked (#5830), and its config has
+    # no observation_width/height; the instruction comes from TASK_DESCRIPTIONS.
+    "metaworld": EnvFacts((480, 480), ("observation.image",), True, "metaworld-push-v3"),
+    # RoboCasa's cameras are named by --env.camera_name (comma-separated); the instruction is
+    # the episode's "lang".
+    "robocasa": EnvFacts(
+        (256, 256),
+        tuple(
+            f"observation.images.robot0_{c}"
+            for c in ("agentview_left", "eye_in_hand", "agentview_right")
+        ),
+        True,
+        "CloseFridge",
+    ),
 }
 # Tasks that lerobot 0.7.1 sends their reference dataset's instruction (#5390); any other ALOHA
 # or PushT task still gets its gym id, as every task did in 0.7.0 and earlier (#5373).
 INSTRUCTED_SINCE_071 = {"AlohaTransferCube-v0", "AlohaInsertion-v0", "PushT-v0"}
 # Policies whose tokenizer loads custom code only with --policy.trust_remote_code=true (#5384).
 CUSTOM_CODE_POLICIES = {"pi0_fast", "fineart_vla", "wall_x"}
+
+
+def _env_cameras(env: str, facts: EnvFacts, args: dict[str, str]) -> tuple[str, ...]:
+    """The image keys the env produces: RoboCasa's follow --env.camera_name."""
+    names = args.get("env.camera_name", "")
+    if env == "robocasa" and names.strip():
+        return tuple(f"observation.images.{n.strip()}" for n in names.split(",") if n.strip())
+    return facts.cameras
 
 
 @dataclass(frozen=True)
@@ -212,7 +234,31 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                     f"pass --{flag}.trust_remote_code=true.",
                 )
             )
-    if facts and images and ptype == "smolvla":  # measured on SmolVLA only
+    if env == "metaworld" and images:
+        sizes = sorted({tuple(v[1:]) for v in images.values()})
+        flags = [f"--{k}" for k in ("env.observation_width", "env.observation_height") if k in args]
+        if flags or any(hw != facts.size for hw in sizes):
+            th, tw = next((hw for hw in sizes if hw != facts.size), sizes[0])
+            said = (
+                f"{' and '.join(flags)} can't change that: lerobot's metaworld config has no such "
+                "field, and MetaworldEnv ignores the size it is given"
+                if flags
+                else "and no flag changes it"
+            )
+            trained = (
+                f"the checkpoint was trained on {th}x{tw} images, "
+                if (th, tw) != facts.size
+                else ""
+            )
+            out.append(
+                Warning_(
+                    "#5830",
+                    f"{trained}lerobot's Meta-World env renders 480x480 whatever is asked; {said}. "
+                    "What the policy does with another size depends on its own preprocessing, so "
+                    "check it before trusting the number, or retrain on 480x480 frames.",
+                )
+            )
+    if facts and images and ptype == "smolvla" and env != "metaworld":  # measured on SmolVLA
         h = _int_flag(args, "env.observation_height", facts.size[0])
         w = _int_flag(args, "env.observation_width", facts.size[1])
         trained = {tuple(s[1:]) for s in images.values()}
@@ -229,7 +275,8 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
             )
     if facts and images:
         renamed = renamed_map
-        produced = {renamed.get(k, k) for k in facts.cameras}
+        env_cams = _env_cameras(env, facts, args)
+        produced = {renamed.get(k, k) for k in env_cams}
         missing = sorted(set(images) - produced)
         cams = [  # every image slot, in the checkpoint's order, padding included
             k for k, v in (config.get("input_features") or {}).items()
@@ -253,7 +300,7 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                 Warning_(
                     "#4578",
                     f"the checkpoint expects {', '.join(missing)}, which the {env} env doesn't "
-                    f"produce (it gives {', '.join(facts.cameras)}); pass --rename_map mapping "
+                    f"produce (it gives {', '.join(env_cams)}); pass --rename_map mapping "
                     "them. A saved rename map is replaced by the empty CLI default in 0.6.",
                 )
             )

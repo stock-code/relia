@@ -69,7 +69,7 @@ def test_few_episodes_get_the_interval_they_buy():
 
 
 def test_unknown_env_only_runs_the_generic_checks():
-    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=metaworld"]
+    cmd = ["lerobot-eval", "--policy.path=x", "--env.type=vlabench"]
     assert not ids(preflight(cmd, SMOLVLA_LIBERO)) & {"#5185", "#4578", "#5373"}
 
 
