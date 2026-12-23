@@ -193,8 +193,21 @@ def _tail(d: dict, lines: list) -> list[str]:
 
 
 def compare_card(d: dict, code: int) -> str:
-    """relia compare's verdict: one cell (success or mean score), --by-task or --sequential."""
+    """relia compare's verdict: one cell, --by-task or --sequential, on success or mean score."""
     a, b = d["run_a"], d["run_b"]
+    if d.get("mode") == "by_task" and d.get("metric") == "score":
+        out = [f"### relia compare: {cell(b)} vs {cell(a)} by task, mean score at baseline", "",
+               f"| Task | {cell(a)} | {cell(b)} | Episodes | Change (95% CI) | Verdict |",
+               "|---|---|---|---|---|---|"]  # fmt: skip
+        for t in d["tasks"]:
+            lo, hi = t["diff_ci"]
+            out.append(f"| {cell(t['task'])} | {t['mean_a']:.3f} | {t['mean_b']:.3f} | {t['n']} | "
+                       f"{100 * t['diff']:+.0f} points ({100 * lo:+.0f} to {100 * hi:+.0f}) | "
+                       f"{cell(_who(t['verdict'], a, b))} |")  # fmt: skip
+        n = len(d["tasks"])
+        out += ["", f"Intervals hold for all {n} task{'s' if n != 1 else ''} at once (Bonferroni)."]
+        few = [f"{t['task']}: {t['note']}." for t in d["tasks"] if t["note"]]
+        return "\n".join(out + _tail(d, [*few, *_fallback(d)]))
     if d.get("mode") == "by_task":
         out = [f"### relia compare: {cell(b)} vs {cell(a)} by task", "",
                f"| Task | {cell(a)} | {cell(b)} | Change (95% CI) | Verdict |",
