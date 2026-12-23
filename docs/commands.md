@@ -76,7 +76,7 @@ variables are not expanded.
 relia demo --out runs/demo   # no data yet: two synthetic runs, their compare and gate verdict and a report in seconds (no GPU, no torch)
 relia compare runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # says if paired; --shared pairs on the seeds both share
 relia compare runs/a runs/b --metric score   # partial credit: mean score in [0, 1] per row (a CSV score column, an inspect-robots progress scorer); rows without one count success as 1/0, and it says how many; --sequential works on scores too
-relia compare arena_a/ arena_b/ --by-task --metric score   # which tasks gained or lost partial credit: per task both means, paired episodes, the change with an interval that holds for all tasks at once, and a verdict; --json and --markdown too; a side with no score at all is exit 2
+relia compare arena_a/ arena_b/ --by-task --metric score   # which tasks gained or lost partial credit: per task both means, paired episodes, the change with an interval that holds for all tasks at once, and a verdict; --json and --markdown too; baseline episodes only; a side with no score at all is exit 2
 relia compare runs/a runs/b --markdown   # the verdict as a paste-ready card for a PR, issue or model card: both rates with 95% intervals, the change, pairing; also with --by-task (a Task | Run A | Run B | Change | Verdict table), --sequential and --metric score; same exit codes; not with --json (exit 2)
 relia gate runs/act/episodes.jsonl runs/act_replan50/episodes.jsonl   # CI: exit 1 on a clear regression
 relia gate --main runs/pick_*/act/episodes.jsonl --candidate runs/pick_*/act_v2/episodes.jsonl  # every stress cell in one pass

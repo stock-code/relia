@@ -293,6 +293,8 @@ def _compare_task_scores(a, b, args, notes) -> int:
     def bad(msg: str) -> int:
         return _json_error(msg) if args.json else _input_error(msg)
 
+    if args.axis != "baseline":
+        return bad("--by-task --metric score reads baseline episodes only: drop --axis")
     an, bn = a[0].run, b[0].run
     rows = per_task_scores(a, b)
     if not rows:
@@ -324,8 +326,8 @@ def _compare_task_scores(a, b, args, notes) -> int:
         })  # fmt: skip
     s = "s" * (len(rows) != 1)
     print(
-        f"{bn} − {an} by task on mean score (0 to 1), change in points with intervals for all "
-        f"{len(rows)} task{s} at once (Bonferroni):"
+        f"{bn} − {an} by task on mean score (0 to 1) at baseline, change in points with intervals "
+        f"for all {len(rows)} task{s} at once (Bonferroni):"
     )
     wide = max(24, *(len(r.task) for r in rows))
     for r in rows:

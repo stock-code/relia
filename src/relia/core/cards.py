@@ -196,7 +196,7 @@ def compare_card(d: dict, code: int) -> str:
     """relia compare's verdict: one cell, --by-task or --sequential, on success or mean score."""
     a, b = d["run_a"], d["run_b"]
     if d.get("mode") == "by_task" and d.get("metric") == "score":
-        out = [f"### relia compare: {cell(b)} vs {cell(a)} by task, mean score", "",
+        out = [f"### relia compare: {cell(b)} vs {cell(a)} by task, mean score at baseline", "",
                f"| Task | {cell(a)} | {cell(b)} | Episodes | Change (95% CI) | Verdict |",
                "|---|---|---|---|---|---|"]  # fmt: skip
         for t in d["tasks"]:

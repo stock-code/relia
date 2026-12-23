@@ -64,7 +64,7 @@ def test_arena_tasks_diverge_on_score_where_success_is_tied(tmp_path, capsys):
     for t in got.values():
         assert t["diff"] == pytest.approx(t["mean_b"] - t["mean_a"])
         assert t["diff_ci"][0] < t["diff"] < t["diff_ci"][1]
-    assert card.startswith("### relia compare: cand vs base by task, mean score\n")
+    assert card.startswith("### relia compare: cand vs base by task, mean score at baseline\n")
     assert "| Task | base | cand | Episodes | Change (95% CI) | Verdict |" in card
     assert f"| {by['pick']['mean_a']:.3f} | {by['pick']['mean_b']:.3f} | 48 | +" in card
     assert "all 3 tasks at once (Bonferroni)" in card and "| cand better |" in card
@@ -214,3 +214,15 @@ def test_by_task_score_with_sequential_is_refused(tmp_path, capsys):
     fa, _ = _suite(tmp_path, "a", {"t1": [0.5] * 5})
     code, _, err = _run(capsys, "compare", str(fa), str(fa), *SCORE, "--sequential")
     assert code == 2 and "pick one" in err
+
+
+def test_a_stress_cell_is_refused_not_answered_with_the_baseline(tmp_path, capsys):
+    fa, a = _suite(tmp_path, "a", {"t1": _noisy(1, 10, 0.4)})
+    store.append(fa, [replace(e, axis="light", severity=0.5) for e in a])
+    cell = ("--axis", "light", "--severity", "0.5")
+    for flag in ([], ["--markdown"], ["--json"]):
+        code, out, err = _run(capsys, "compare", str(fa), str(fa), *SCORE, *cell, *flag)
+        assert code == 2 and "reads baseline episodes only" in out + err
+    card, _ = _both(capsys, "compare", str(fa), str(fa), *SCORE)
+    _, out, _ = _run(capsys, "compare", str(fa), str(fa), *SCORE)
+    assert "at baseline" in card and "at baseline" in out
