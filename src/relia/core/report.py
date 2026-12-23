@@ -21,13 +21,16 @@ from relia.core.axes import axis_description, axis_label
 from relia.core.demo import is_synthetic, notices
 from relia.core.setup import differences as setup_differences
 from relia.core.stats import (
+    NO_SPREAD_MIN,
     _mean_ci,
     clustered_paired,
     compare,
     compare_scores,
     newcombe_paired,
+    no_spread,
     norm_ppf,
     repeats,
+    score_diff,
     sequential_paired,
     signed_points,
     trials_for_margin,
@@ -277,6 +280,51 @@ def per_task_verdicts(
         verdict = "B better" if lo > 0 else "A better" if hi < 0 else "can't tell"
         rows.append(TaskRow(t, len(ks), sum(x), sum(y), lo, hi, verdict))
     return rows
+
+
+@dataclass
+class TaskScore:
+    task: str
+    n: int  # paired episodes on this task
+    mean_a: float
+    mean_b: float
+    diff: float
+    lo: float  # B minus A, family-wise interval over every task
+    hi: float
+    verdict: str  # "B better" | "A better" | "can't tell"
+    note: str | None  # why too few episodes can't be judged, else None
+
+
+def per_task_scores(
+    a: list[store.Episode], b: list[store.Episode], alpha: float = 0.05
+) -> list[TaskScore]:
+    """`per_task_verdicts` on mean partial credit in [0, 1] (store.score): Student's t on each
+    task's paired differences, corrected for testing every task at once (Bonferroni)."""
+    key = ("baseline", 0.0)
+    ca, cb = ({e.slot: e for e in run if e.cell == key} for run in (a, b))
+    shared: dict[str, list[tuple]] = {}
+    for slot in sorted(set(ca) & set(cb)):
+        shared.setdefault(slot[0], []).append(slot)
+    out = []
+    for task, slots in shared.items():
+        x, y = [store.score(ca[s]) for s in slots], [store.score(cb[s]) for s in slots]
+        n, ma, mb = len(slots), sum(x) / len(slots), sum(y) / len(slots)
+        if n < 2:
+            note = f"1 episode has no spread to measure (at least {NO_SPREAD_MIN} are needed)"
+            out.append(TaskScore(task, n, ma, mb, mb - ma, -1.0, 1.0, "can't tell", note))
+            continue
+        clusters = [ca[s].params.get("start") for s in slots]
+        p = 1 - alpha / (2 * len(shared))
+        d, lo, hi, _ = score_diff(x, y, True, None if None in clusters else clusters, p)
+        verdict = "B better" if lo > 0 else "A better" if hi < 0 else "can't tell"
+        note = None
+        if n < NO_SPREAD_MIN and no_spread(lo, hi):  # every gap the same: few don't prove it
+            verdict, note = "can't tell", (
+                f"the scores have no spread, so {n} episodes can't settle it (at least "
+                f"{NO_SPREAD_MIN} are needed)"
+            )  # fmt: skip
+        out.append(TaskScore(task, n, ma, mb, d, lo, hi, verdict, note))
+    return out
 
 
 def rank_axes(

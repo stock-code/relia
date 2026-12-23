@@ -283,6 +283,64 @@ def _compare_scores(a, b, args, min_share, notes) -> int:
     return 0
 
 
+def _compare_task_scores(a, b, args, notes) -> int:
+    """compare --by-task --metric score: each task's mean partial credit at baseline."""
+    from dataclasses import asdict
+
+    from relia.core.report import per_task_scores
+    from relia.core.setup import differences
+
+    def bad(msg: str) -> int:
+        return _json_error(msg) if args.json else _input_error(msg)
+
+    an, bn = a[0].run, b[0].run
+    rows = per_task_scores(a, b)
+    if not rows:
+        return bad(f"{an} and {bn} share no task at baseline on the same seeds")
+    fallback, said = {}, []
+    for side, eps in (("a", a), ("b", b)):
+        base = [e for e in eps if e.cell == ("baseline", 0.0)]
+        n = fallback[side] = sum(e.score is None for e in base)
+        if n == len(base):
+            return bad(
+                f"--metric score needs rows that record a score; {base[0].run}'s {n} rows record "
+                "no score: compare on --metric success"
+            )
+        if n:
+            said.append(
+                f"{n} of {base[0].run}'s rows record no score: they count as 1 for a success and "
+                "0 for a failure, as with --metric success"
+            )
+    if args.json:
+        tasks = []
+        for r in rows:
+            d = asdict(r)
+            lo, hi = d.pop("lo"), d.pop("hi")
+            tasks.append({**d, "diff_ci": [lo, hi]})
+        return _print_json({
+            "run_a": an, "run_b": bn, "mode": "by_task", "metric": "score",
+            "correction": "bonferroni", "tasks": tasks, "score_fallback": fallback,
+            "notices": notes, "setup_differs": differences(a, b),
+        })  # fmt: skip
+    s = "s" * (len(rows) != 1)
+    print(
+        f"{bn} − {an} by task on mean score (0 to 1), change in points with intervals for all "
+        f"{len(rows)} task{s} at once (Bonferroni):"
+    )
+    wide = max(24, *(len(r.task) for r in rows))
+    for r in rows:
+        v = {"B better": f"{bn} better", "A better": f"{an} better"}.get(r.verdict, r.verdict)
+        print(
+            f"  {r.task:<{wide}} {r.mean_a:.3f} {r.mean_b:.3f}  n={r.n:<4} "
+            f"{r.diff * 100:+.0f} ({r.lo * 100:+.0f} to {r.hi * 100:+.0f})  {v}"
+        )
+    for line in [*(f"{r.task}: {r.note}" for r in rows if r.note), *said]:
+        print(line)
+    if diff := differences(a, b):
+        print("Setup differs: " + "; ".join(diff))
+    return 0
+
+
 def _compare_json(a, b, args, oa, ob, paired, clusters, v, notes) -> int:
     """compare --json: the verdict and the numbers behind it, as the text prints them."""
     import json
@@ -377,9 +435,6 @@ def cmd_compare(args) -> int:
     if args.by_task and args.sequential:
         msg = "--by-task and --sequential are separate views: pick one"
         return _json_error(msg) if args.json else _input_error(msg)
-    if args.by_task and args.metric == "score":
-        msg = "--by-task compares success only: drop --metric score"
-        return _json_error(msg) if args.json else _input_error(msg)
     try:
         a, b = _load_pair(Path(args.a), Path(args.b))
     except (OSError, ValueError) as e:
@@ -394,6 +449,8 @@ def cmd_compare(args) -> int:
     notes = notices([a, b])
     for note in [] if args.json else notes:
         print(note)
+    if args.by_task and args.metric == "score":
+        return _compare_task_scores(a, b, args, notes)
     if args.by_task:
         from relia.core.report import per_task_verdicts
 
@@ -2583,11 +2640,12 @@ def main(argv: list[str] | None = None) -> int:
         "--sequential", action="store_true",
         help="anytime-valid test in seed order: where it would have stopped",
     )  # fmt: skip
-    c.add_argument("--by-task", action="store_true", help="a paired verdict per task of a suite")
+    c.add_argument("--by-task", action="store_true", help="a paired verdict per task of a suite, "
+                   "on success or --metric score")  # fmt: skip
     c.add_argument(
         "--metric", choices=("success", "score"), default="success",
         help="score: compare mean partial credit in [0, 1] (each row's score; success as 1/0 "
-        "where none was recorded), with --sequential too",
+        "where none was recorded), with --by-task or --sequential too",
     )  # fmt: skip
     c.add_argument(
         "--shared", action="store_true", help="pair on the seeds both runs share, however few"

@@ -136,11 +136,6 @@ def test_rows_without_scores_fall_back_to_success_and_say_so(tmp_path, capsys):
     assert "metric" not in json.loads(capsys.readouterr().out)
 
 
-def test_metric_score_with_by_task_is_refused(tmp_path, capsys):
-    fa = _scored(tmp_path, "a", [0.5] * 10)
-    assert main(["compare", str(fa), str(fa), "--by-task", "--metric", "score"]) == 2
-
-
 def test_csv_score_column_is_read_and_checked(tmp_path):
     from relia.core.importer import import_csv
 
