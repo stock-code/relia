@@ -1,0 +1,40 @@
+name: relia check eval command
+description: >
+  Check a lerobot-eval command for known setup traps before the job that runs it, without a GPU,
+  torch or lerobot: an image size or camera names the checkpoint wasn't trained on, a missing
+  --rename_map, control-mode and chunk settings (relia check-eval). Reads only the checkpoint's
+  config.json, from a local folder or the Hugging Face Hub; the command itself is never run.
+inputs:
+  command:
+    description: >
+      one lerobot-eval command line, with its --policy.path (a local folder or a Hub id); it may
+      span lines. Shell variables are not expanded
+    required: true
+  strict:
+    description: '"true" (default) fails the step when a trap is found; "false" only reports it'
+    default: "true"
+outputs:
+  verdict:
+    description: >
+      "pass" (no known traps), "traps" (exit 1, or 0 when strict is "false"), or "error" (exit 2:
+      the command or the checkpoint's config could not be read)
+    value: ${{ steps.check.outputs.verdict }}
+  markdown:
+    description: >
+      the relia check-eval --markdown card (each trap with its fix and lerobot issue), or the
+      error; also written to the job's step summary
+    value: ${{ steps.check.outputs.markdown }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}/../.."
+    - id: check
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        STRICT: ${{ inputs.strict }}
+      run: bash "${{ github.action_path }}/../../scripts/action_check_eval.sh"

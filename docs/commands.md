@@ -52,6 +52,24 @@ The `verdict` output is `clean` (exit 0), `findings` (exit 1) or `error` (exit 2
 can't be read is never reported as clean); `markdown` is the card, one table row per dataset, or
 the error, and goes to the job's step summary too.
 
+The check-eval Action does the same for a `lerobot-eval` command, before the job that needs a GPU:
+it runs `relia check-eval --markdown` on the command, reading only the checkpoint's `config.json`,
+and never runs the command itself ([action.yml](../actions/check-eval/action.yml)):
+
+```yaml
+- uses: stock-code/relia/actions/check-eval@main
+  with:
+    command: |
+      lerobot-eval --policy.path=<owner>/<checkpoint> \
+        --env.type=libero --env.task=libero_spatial
+    strict: true   # the default: a trap fails the step; false only reports it
+```
+
+The `verdict` output is `pass`, `traps` (exit 1, or 0 with `strict: false`) or `error` (exit 2: a
+command or a checkpoint relia couldn't read, never reported as a pass); `markdown` is the card or
+the error, in the step summary too. Give one command per step, with its values written out: shell
+variables are not expanded.
+
 ## Compare, rank and gate in CI
 
 ```bash

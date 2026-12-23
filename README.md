@@ -100,7 +100,9 @@ normalization stats the same way ([action](https://github.com/stock-code/relia/b
 relia check-eval 'lerobot-eval --policy.path=lerobot/smolvla_libero --env.type=libero'
 ```
 
-For that command it finds two problems, each with the flag that fixes it. More:
+For that command it finds two problems, each with the flag that fixes it. In CI,
+`uses: stock-code/relia/actions/check-eval@main` checks the command before the GPU job starts
+([action](https://github.com/stock-code/relia/blob/main/actions/check-eval/action.yml)). More:
 [dataset and eval checks](https://github.com/stock-code/relia/blob/main/docs/commands.md#audit-datasets-and-eval-commands).
 
 **3. Check a dataset before you train.** Reads only the dataset's metadata, from the Hugging

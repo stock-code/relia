@@ -156,3 +156,53 @@ jobs:
           grep -q "| Dataset | Format | Status | Findings |" <<< "$CLEAN"
           grep -q "lerobot #5289" <<< "$TRAP"
           grep -q "relia check-demos: error" <<< "$TYPO" && ! grep -q "| Dataset |" <<< "$TYPO"
+      - run: python scripts/example_checkpoints.py checkpoints
+      - id: eval_clean
+        uses: ./actions/check-eval
+        with:
+          command: >-
+            lerobot-eval --policy.path=checkpoints/act_aloha
+            --env.type=aloha --env.task=AlohaTransferCube-v0
+      - id: eval_trap
+        uses: ./actions/check-eval
+        continue-on-error: true
+        with:
+          command: |
+            lerobot-eval \
+              --policy.path=checkpoints/smolvla_libero \
+              --env.type=libero
+      - id: eval_warn
+        uses: ./actions/check-eval
+        with:
+          command: lerobot-eval --policy.path=checkpoints/smolvla_libero --env.type=libero
+          strict: false
+      - id: eval_empty
+        uses: ./actions/check-eval
+        continue-on-error: true
+        with:
+          command: ""
+      - id: eval_typo
+        uses: ./actions/check-eval
+        continue-on-error: true
+        with:
+          command: lerobot-eval --policy.path=no_such_checkpoint --env.type=libero
+          strict: false
+      - name: check-eval passes a clean command, fails or warns on a trap, and errors on bad input
+        env:
+          CLEAN: ${{ steps.eval_clean.outputs.markdown }}
+          TRAP: ${{ steps.eval_trap.outputs.markdown }}
+          WARN: ${{ steps.eval_warn.outputs.markdown }}
+          TYPO: ${{ steps.eval_typo.outputs.markdown }}
+        run: |
+          test "${{ steps.eval_clean.outputs.verdict }}" = pass
+          test "${{ steps.eval_trap.outputs.verdict }}" = traps
+          test "${{ steps.eval_trap.outcome }}" = failure
+          test "${{ steps.eval_warn.outputs.verdict }}" = traps
+          test "${{ steps.eval_warn.outcome }}" = success
+          test "${{ steps.eval_empty.outputs.verdict }}" = error
+          test "${{ steps.eval_empty.outcome }}" = failure
+          test "${{ steps.eval_typo.outputs.verdict }}" = error
+          test "${{ steps.eval_typo.outcome }}" = failure
+          grep -q "### relia check-eval: PASS" <<< "$CLEAN"
+          grep -q "lerobot #5185" <<< "$TRAP" && grep -q "lerobot #5185" <<< "$WARN"
+          grep -q "relia check-eval: error" <<< "$TYPO" && ! grep -q "| Policy |" <<< "$TYPO"
