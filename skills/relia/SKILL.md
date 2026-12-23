@@ -33,7 +33,7 @@ simulators) and run `relia <command>`, or `uv run relia <command>` from a checko
 | CI: block a regression | `relia gate <main rows> <candidate rows> --json` (rows or an evaluation output, as compare; `--metric score` gates on mean partial credit in [0, 1], and a side with no score is exit 2; the GitHub Action takes `metric: score`) | 0 pass, 1 a clear regression, 2 bad input (no shared cell included) or crash |
 | Do stored rows still reproduce | `relia verify <rows> --batches 10` | 0 reproduced, 1 some differ, 2 bad input |
 | After deployment | `relia drift <rows> --baseline <run> --json` | 0 no alarm, 1 alarm, 2 bad input |
-| A page to share | `relia report <rows...>`, or `--markdown` for a card, `--json` for data | 0, 2 bad input |
+| A page to share | `relia report <rows...>`, or `--markdown` for a card, `--json` for data; `--metric score` for mean partial credit | 0, 2 bad input |
 | Check failure labels | `relia review <run>` (a local page; a person confirms or relabels), `relia relabel <episodes.jsonl>` (recompute from stored rewards) | 0, 2 bad input |
 
 For `compare`, `gate` and `drift`, exit 1 only ever means a measured result (gate: a clear
@@ -66,6 +66,7 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `setup_differs`. With `--sequential`: the sequential fields plus `metric` and `score_fallback`;
   its betting e-process is anytime-valid. Not with `--by-task` (exit 2).
 - `relia report RUNS... --json` (stdout, or `--out FILE`): `schema_version` (1), `relia_version`,
+  `metric` (`success`, or `score` with `--metric score`),
   `inputs` (each `path`, `run`, `episode_count`, `sha256`, `hashed`), `reviews_files` (each
   `path`, `sha256`: the person verdicts read), `synthetic`, `notices`,
   `runs` (each `run`, `task`, `policy`, `episodes`, `baseline` {`k`, `n`, `rate`, `ci_95`},
@@ -74,8 +75,11 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   {`reviewed`, `agreed`, `accuracy`, `ci_95`, `left_out_fitted`, `per_label`} or null,
   `envelope` or null), `comparisons` (each `run_a`, `run_b`, `task`, `paired`, `cells` with
   `diff`, `diff_ci`, `p_value`, `more_trials`, `verdict`, `sequential`; `setup_differs`),
-  `not_checked`. Keys sorted, no clock: the same rows give the same bytes. Errors: exit 2 with
-  `verdict` `error`; `--json` with `--markdown` exits 2.
+  `not_checked`. With `--metric score`: each run adds `baseline_score` {`n`, `mean`, `ci_95`
+  (Student-t, null under 2 episodes), `no_score`} and each compared cell `score` {`paired`,
+  `n_a`, `n_b`, `mean_a`, `mean_b`, `diff`, `diff_ci`, `verdict`, `episodes_needed`,
+  `sentence`}; a run with no score at all exits 2. Keys sorted, no clock: the same rows give the
+  same bytes. Errors: exit 2 with `verdict` `error`; `--json` with `--markdown` exits 2.
 - `relia gate MAIN CANDIDATE --json`: `verdict` (`pass`, `fail`, `error`), `exit_code`,
   `metric` (`success` or `score`), `cells` (one per shared axis and severity: `cell`, `n_main`,
   `n_candidate`, `k_main`, `k_candidate`, `rate_main`, `rate_candidate`, `diff_ci`, `verdict` =

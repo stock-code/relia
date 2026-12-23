@@ -21,8 +21,10 @@ from relia.core.axes import axis_description, axis_label
 from relia.core.demo import is_synthetic, notices
 from relia.core.setup import differences as setup_differences
 from relia.core.stats import (
+    _mean_ci,
     clustered_paired,
     compare,
+    compare_scores,
     newcombe_paired,
     norm_ppf,
     repeats,
@@ -59,6 +61,53 @@ class Rate:
 
 def rate(eps: list[store.Episode]) -> Rate:
     return Rate(sum(e.success for e in eps), len(eps))
+
+
+@dataclass(frozen=True)
+class Score:
+    """Mean partial credit in [0, 1] of some episodes (store.score: the recorded score, else 1 or
+    0 by success), its 95% Student-t interval (None under 2 episodes), and how many rows recorded
+    no score."""
+
+    mean: float | None
+    ci: tuple[float, float] | None
+    n: int
+    no_score: int
+
+    def text(self) -> str:
+        if not self.n:
+            return "no baseline rows"
+        if self.ci is None:
+            return f"{self.mean:.2f} · n={self.n}"
+        return f"{self.mean:.2f} · 95% {self.ci[0]:.2f}–{self.ci[1]:.2f} · n={self.n}"
+
+
+def mean_score(eps: list[store.Episode]) -> Score:
+    xs = [store.score(e) for e in eps]
+    missing = sum(e.score is None for e in eps)
+    if not xs:
+        return Score(None, None, 0, missing)
+    m, half, _ = _mean_ci(xs)
+    ci = (max(0.0, m - half), min(1.0, m + half)) if len(xs) > 1 else None
+    return Score(m, ci, len(xs), missing)
+
+
+def score_notes(runs) -> list[str]:
+    """--metric score: per run with rows that record no score, how they count."""
+    return [
+        f"{s.no_score} of {eps[0].run}'s rows record no score: they count as 1 for a success "
+        "and 0 for a failure"
+        for eps in runs.values()
+        if (s := mean_score(eps)).no_score
+    ]
+
+
+def score_verdict(ca: list[store.Episode], cb: list[store.Episode], names: tuple[str, str]):
+    """Two runs' episodes of one cell compared on mean score, paired by slot as `compare` does;
+    with whether they were paired."""
+    oa, ob, paired = pair(ca, cb, value=store.score)
+    clusters = starts(ca, cb) if paired else None
+    return compare_scores(oa, ob, paired=paired, names=names, clusters=clusters), paired, oa, ob
 
 
 def cells(eps: list[store.Episode]) -> dict[tuple[str, float], list[store.Episode]]:
@@ -370,8 +419,10 @@ def summary_groups(
     runs: dict[Path, list[store.Episode]],
     published: dict[str, float],
     cells_of: dict[Path, dict] | None = None,
+    metric: str = "success",
 ) -> list[list[str]]:
-    """Findings for the top of the report, one group per run plus head-to-heads, from the rows."""
+    """Findings for the top of the report, one group per run plus head-to-heads, from the rows.
+    With metric "score" each run opens with its mean score and head-to-heads compare scores."""
     groups: list[list[str]] = []
     cells_of = cells_of or {f: cells(eps) for f, eps in runs.items()}
     said: set[str] = set()  # why failures carry no label: said once, not once per run
@@ -393,6 +444,13 @@ def summary_groups(
                 where = "inside" if lo <= pub <= hi else "outside"
                 line += f"; its model card says {pub * 100:.0f}%, {where} this interval"
             out.append(line + ".")
+            if metric == "score" and (s := mean_score(c.get(("baseline", 0.0), []))).n:
+                ci = (
+                    f"{s.ci[0]:.2f}–{s.ci[1]:.2f}, n={s.n}"
+                    if s.ci
+                    else f"n={s.n}, too few for an interval"
+                )
+                out.insert(-1, f"<b>{html.escape(name)}</b>'s mean score is {s.mean:.2f} ({ci}).")
             ranked = rank_axes(base, c)
             broken = [(ax, bp, curve) for ax, bp, curve in ranked if bp is not None]
             if broken:
@@ -432,7 +490,12 @@ def summary_groups(
         for other in files[1:]:
             a, b = runs[files[0]], runs[other]
             key = ("baseline", 0.0)
-            oa, ob, paired = pair(cells_of[files[0]].get(key, []), cells_of[other].get(key, []))
+            ca, cb = cells_of[files[0]].get(key, []), cells_of[other].get(key, [])
+            if metric == "score" and ca and cb:
+                v = score_verdict(ca, cb, (a[0].run, b[0].run))[0]
+                out.append(f"Head to head at baseline, on mean score: {html.escape(v.sentence)}")
+                continue
+            oa, ob, paired = pair(ca, cb)
             if oa and ob:
                 v = compare(oa, ob, paired=paired, names=(a[0].run, b[0].run))
                 out.append(f"Head to head at baseline: {html.escape(v.sentence)}")
@@ -445,9 +508,10 @@ def summary(
     runs: dict[Path, list[store.Episode]],
     published: dict[str, float],
     cells_of: dict[Path, dict] | None = None,
+    metric: str = "success",
 ) -> list[str]:
     """Plain-sentence findings for the top of the report, all derived from the rows."""
-    return [line for group in summary_groups(runs, published, cells_of) for line in group]
+    return [line for g in summary_groups(runs, published, cells_of, metric) for line in g]
 
 
 def load_runs(
@@ -508,11 +572,15 @@ def summary_text(
 
 
 def markdown_card(
-    run_files: list[Path], published: dict[str, float] | None = None, combine: bool = False
+    run_files: list[Path],
+    published: dict[str, float] | None = None,
+    combine: bool = False,
+    metric: str = "success",
 ) -> str:
     """A compact reliability card in Markdown, for a model card, a PR or a chat: per run the
-    baseline rate with its interval, where stress breaks it and its most common failure, then
-    the report's summary (head-to-head verdicts included) and what was not checked."""
+    baseline rate with its interval (with metric "score": the mean score), where stress breaks
+    it and its most common failure, then the report's summary (head-to-head verdicts included)
+    and what was not checked."""
     import re
 
     published = published or {}
@@ -522,8 +590,11 @@ def markdown_card(
     out = ["## Reliability card", ""]
     for note in notices(runs.values()):
         out += [f"> {note}", ""]
+    for note in score_notes(runs) if metric == "score" else []:
+        out += [f"> {note}", ""]
+    head = "Mean score (baseline)" if metric == "score" else "Success (baseline)"
     out += [
-        "| Policy | Task | Success (baseline) | 95% interval | Model card | Breaks first under "
+        f"| Policy | Task | {head} | 95% interval | Model card | Breaks first under "
         "| Most common failure |",
         "|---|---|---|---|---|---|---|",
     ]
@@ -560,6 +631,10 @@ def markdown_card(
             if base.n
             else ("no baseline rows", "—")
         )
+        if metric == "score" and base.n:
+            s = mean_score(c.get(("baseline", 0.0), []))
+            rate_cell = f"{s.mean:.2f} (n={s.n})"
+            ci_cell = f"{s.ci[0]:.2f}–{s.ci[1]:.2f}" if s.ci else "—"
         cols = [eps[0].run, eps[0].task, rate_cell, ci_cell, claim or "—", breaks, common]
         out.append("| " + " | ".join(cell(x) for x in cols) + " |")
     measured = []
@@ -573,7 +648,7 @@ def markdown_card(
         ]
     if measured:
         out += ["", "**Measured during the run**", "", *measured]
-    lines = summary(runs, published)
+    lines = summary(runs, published, metric=metric)
     if lines:
         out += ["", "**Summary**", ""]
         out += ["- " + html.unescape(re.sub(r"<[^>]+>", "", x)) for x in lines]
@@ -583,6 +658,8 @@ def markdown_card(
         else "failure labels are rule-based unless reviewed with `relia review`; "
     )
     seeds = f"; {TRAINING_SEED_NOTE}" if _compares_policies(runs) else ""
+    if metric == "score":
+        seeds += "; where stress breaks a run is judged on success rate, not score"
     out += [
         "",
         f"Not checked: {labels}rates are for these episodes' setup and seeds only{seeds}. "
@@ -881,6 +958,7 @@ def write_report(
     title: str = "Reliability report",
     published: dict[str, float] | None = None,
     combine: bool = False,
+    metric: str = "success",
 ) -> Path:
     runs, dirs = load_runs(run_files, combine)
     if not runs:
@@ -896,6 +974,12 @@ def write_report(
     kind = "synthetic" if synthetic else kind
     sub = f"{total:,} {kind + ' ' if kind else ''}episodes. "
     sub += "Every rate shows its 95% interval and sample size."
+    if metric == "score":
+        sub += (
+            " The summary and the mean scores compare partial credit in [0, 1] (a row with no "
+            "score counts 1 for a success, 0 for a failure); the curves and tables below show "
+            "success rates."
+        )
     if len(runs) > 1 and any(e.params.get("seed_assumed") for v in runs.values() for e in v):
         sub += (
             " A run recorded no seeds, so comparisons pair episodes by episode order, assuming "
@@ -906,7 +990,7 @@ def write_report(
     body.append(f'<p class="sub">{sub}</p>')
 
     cells_of = {f: cells(eps) for f, eps in runs.items()}
-    groups = summary_groups(runs, published, cells_of)
+    groups = summary_groups(runs, published, cells_of, metric)
     if groups:
         blocks = "".join("<ul>" + "".join(f"<li>{x}</li>" for x in g) + "</ul>" for g in groups)
         body.append(f'<section class="card summary"><h2>Summary</h2>{blocks}</section>')
@@ -935,6 +1019,11 @@ def write_report(
                 )
                 if env[1]:
                     measured += f'<p class="meta">Furthest: {html.escape(_furthest(*env[1:]))}</p>'
+            if metric == "score":
+                measured += (
+                    '<div class="kv"><span>Mean score (baseline)</span>'
+                    f"<span>{mean_score(c.get(('baseline', 0.0), [])).text()}</span></div>"
+                )
             if base.n:
                 margin_s = f"{trials_for_margin(base.p, 0.02):,}"
                 # above 95% there is no +5 points to detect; min(0.99, p + 0.05) made it a drop
@@ -1254,11 +1343,15 @@ def _text(fragment: str) -> str:
 
 
 def report_data(
-    run_files: list[Path], published: dict[str, float] | None = None, combine: bool = False
+    run_files: list[Path],
+    published: dict[str, float] | None = None,
+    combine: bool = False,
+    metric: str = "success",
 ) -> dict:
     """Everything the report shows, as data, rebuilt from the rows and reviews only (no clock,
     no paths beyond the inputs), so the same rows give the same JSON: for CI archives and audits.
-    """
+    With metric "score" each run adds its baseline mean score and each compared cell a score
+    verdict."""
     from relia import __version__
     from relia.core.importer import load_rows, run_names
     from relia.core.review import _key, accuracy, latest, read_reviews
@@ -1323,6 +1416,13 @@ def report_data(
                    "per_label": {lab: _rate_json(r) for lab, r in sorted(acc.items())
                                  if lab != "all"}}  # fmt: skip
         env = envelope_rate(eps)
+        if metric == "score":
+            sc = mean_score(c.get(("baseline", 0.0), []))
+            score_json = {"baseline_score": {
+                "n": sc.n, "mean": sc.mean, "ci_95": list(sc.ci) if sc.ci else None,
+                "no_score": sc.no_score}}  # fmt: skip
+        else:
+            score_json = {}
         out_runs.append({
             "run": eps[0].run, "task": eps[0].task, "policy": eps[0].policy,
             "episodes": len(eps), "baseline": _rate_json(base),
@@ -1332,6 +1432,7 @@ def report_data(
             "envelope": None if env is None else {
                 **_rate_json(env[0]), "furthest_joint": env[1] or None,
                 "furthest_past": env[2] if env[1] and math.isfinite(env[2]) else None},
+            **score_json,
         })  # fmt: skip
     comparisons = []
     for task_files in by_task(runs).values():
@@ -1359,6 +1460,14 @@ def report_data(
                     "more_trials": v.more_trials, "verdict": v.decision,
                     "sentence": v.sentence, "sequential": seq,
                 })  # fmt: skip
+                if metric == "score":
+                    sv, sp, sa_, sb_ = score_verdict(ca[(axis, sev)], cb[(axis, sev)], names)
+                    out_cells[-1]["score"] = {
+                        "paired": sp, "n_a": len(sa_), "n_b": len(sb_),
+                        "mean_a": sum(sa_) / len(sa_), "mean_b": sum(sb_) / len(sb_),
+                        "diff": sv.diff, "diff_ci": list(sv.diff_ci), "verdict": sv.decision,
+                        "episodes_needed": sv.more_trials, "sentence": sv.sentence,
+                    }  # fmt: skip
             comparisons.append({"run_a": names[0], "run_b": names[1], "task": a[0].task,
                                 "paired": any_paired, "cells": out_cells,
                                 "setup_differs": setup_differences(a, b)})  # fmt: skip
@@ -1366,6 +1475,7 @@ def report_data(
     return {
         "schema_version": SCHEMA_VERSION,
         "relia_version": __version__,
+        "metric": metric,
         "inputs": inputs,
         "reviews_files": review_files,
         "synthetic": any(is_synthetic(eps) for eps in runs.values()),

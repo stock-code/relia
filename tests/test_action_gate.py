@@ -150,13 +150,14 @@ def _arena(folder, mean, seed, n=64):
     return folder
 
 
-def test_metric_score_gates_isaaclab_arena_output_and_says_what_the_tables_show(tmp_path):
+def test_metric_score_gates_isaaclab_arena_output_and_its_tables_show_mean_scores(tmp_path):
     a, b = _arena(tmp_path / "base", 0.85, 1), _arena(tmp_path / "cand", 0.6, 2)
     rc, log, out, _ = run(tmp_path, str(a), str(b))
     assert rc == 0 and "verdict=pass" in out, log  # success alone: all succeeded
     rc, log, out, summary = run(tmp_path, str(a), str(b), metric="score")
     assert rc == 1 and "verdict=regressed" in out, log
-    assert "mean score" in summary and "tables below show success rates" in summary
+    assert "the tables below compare mean scores" in summary
+    assert summary.count("| Mean score (baseline) |") == 2  # both sides, on score
 
 
 def test_an_unknown_metric_is_an_error_not_a_verdict(tmp_path):

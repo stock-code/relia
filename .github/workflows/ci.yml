@@ -112,6 +112,7 @@ jobs:
           test "${{ steps.arena_score.outputs.verdict }}" = regressed
           test "${{ steps.arena_score.outcome }}" = failure
           grep -q "mean score" <<< "$SCORE"
+          grep -q "| Mean score (baseline) |" <<< "$SCORE"
       - name: the markdown output has the rates table on a verdict and the error otherwise
         env:
           SAME: ${{ steps.same.outputs.markdown }}

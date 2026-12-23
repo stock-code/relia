@@ -45,6 +45,7 @@ relia rank runs/*/episodes.jsonl   # 3+ policies: rank ranges, which gaps are re
 relia drift runs/deployed --baseline runs/accepted   # after deployment: exit 1 when success drops
 relia report runs/act/episodes.jsonl --out report.html --published act=0.83
 relia report runs/act/episodes.jsonl --markdown   # paste-ready card for a model card or PR
+relia report arena_main/ arena_pr/ --markdown --metric score   # mean partial credit in [0, 1] with 95% intervals and score verdicts (as compare and gate --metric score); a run with no score at all exits 2, rows without one count 1/0 by success
 relia report runs/act runs/act_v2 --json --out bundle.json   # the report as data for CI archives and audits: rates with intervals, breaking points, labels, person-checked accuracy, verdicts, input sha256, what was not checked; same rows, same bytes
 relia compare old_eval/ new_eval/   # compare, gate, report and drift also read evaluation outputs directly: a lerobot-eval folder or eval_info.json, an inspect-robots log, a vla-evaluation-harness .sqlite or *_aggregate.json, an IsaacLab-Arena results folder or episode_results*.jsonl, a CSV
 relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
@@ -67,8 +68,8 @@ results folder, or a per-episode CSV. For per-cell `relia pick` folders, give on
 line; the `verdict` output is `error` on bad input, an unknown `metric` included. The job's step summary (and the `markdown` output) shows the verdict and,
 on pass or regressed, a table of both runs' success rates with 95% intervals from
 `relia report --markdown`; on bad input it shows the error, never a table. With `metric: score`
-the verdict lines carry the mean scores and the summary says the tables show success rates. It
-needs no token.
+the verdict lines and the tables show mean scores with 95% intervals (`relia report --metric
+score`). It needs no token.
 
 ## Real robot (SO-101)
 
