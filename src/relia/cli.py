@@ -1771,6 +1771,8 @@ def _check_demo_stats(args, bad_input) -> int:
 
     if args.compare:
         return bad_input("--stats-only checks one dataset; drop --compare")
+    if getattr(args, "more", None):
+        return _check_demo_stats_batch([args.root, *args.more], args, bad_input)
     try:
         fmt, found = dataset_stats.audit_path(args.root)
     except ValueError as exc:
@@ -1785,6 +1787,43 @@ def _check_demo_stats(args, bad_input) -> int:
     print(dataset_stats.sentence(found, stats_only=True, fmt=fmt))
     for f in found:
         print(f"- {f['text']}")
+    return code
+
+
+def _check_demo_stats_batch(roots: list[str], args, bad_input) -> int:
+    """--stats-only on several datasets (a training mixture): one summary for all of them.
+    Every input is read first: one that can't be read exits 2, never counted as clean."""
+    import json
+
+    from relia.checks import dataset_stats
+
+    done, errors = [], []
+    for root in roots:
+        try:
+            fmt, found = dataset_stats.audit_path(root)
+        except ValueError as exc:
+            errors.append(str(exc) if str(exc).startswith(root) else f"{root}: {exc}")
+            continue
+        except OSError as exc:
+            errors.append(f"{root}: could not fetch its metadata: {exc}")
+            continue
+        done.append({"dataset": root, "format": fmt, "verdict": "traps" if found else "ok",
+                     "findings": found})  # fmt: skip
+    if errors:
+        return bad_input("; ".join(errors))
+    total = sum(len(d["findings"]) for d in done)
+    code = 1 if total else 0
+    if args.json:
+        print(json.dumps({"datasets": done, "findings_total": total, "verdict": "traps" if code
+                          else "ok", "exit_code": code}, indent=2))  # fmt: skip
+        return code
+    for d in done:
+        print(f"{d['dataset']}: {dataset_stats.sentence(d['findings'], fmt=d['format'])}")
+        for f in d["findings"]:
+            print(f"- {f['text']}")
+    flagged = sum(1 for d in done if d["findings"])
+    print(f"{len(done)} datasets: {flagged} with problems ({total} in all), "
+          f"{len(done) - flagged} clean. The demos themselves were not loaded.")  # fmt: skip
     return code
 
 
@@ -1891,6 +1930,11 @@ def cmd_check_demos(args) -> int:
         msg = str(e).removeprefix("relia: ")
         return msg if msg.startswith((f"{root} ", f"{root}:")) else f"{root}: {msg}"
 
+    if getattr(args, "more", None) and not args.stats_only:
+        return bad_input(
+            "several datasets need --stats-only (the demos themselves are checked one dataset "
+            "at a time)"
+        )
     if args.stats_only:
         return _check_demo_stats(args, bad_input)
     try:
@@ -2668,6 +2712,12 @@ def main(argv: list[str] | None = None) -> int:
         "check-demos", help="before training: contradictory demos, demos cut off mid-motion"
     )
     cd.add_argument("root", help="a LeRobot dataset folder, or a Hub dataset id (owner/name)")
+    cd.add_argument(
+        "more",
+        nargs="*",
+        metavar="DATASET",
+        help="with --stats-only: more datasets (a training mixture), one summary for all",
+    )
     cd.add_argument("--repo-id", default="local/dataset", help="a local folder's repo id")
     cd.add_argument(
         "--camera",

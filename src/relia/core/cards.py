@@ -53,6 +53,17 @@ def _one_camera(d: dict) -> list[str]:
 
 def demos_card(d: dict, code: int) -> str:
     verdict = "PASS" if code == 0 else "FAIL"
+    if "datasets" in d:  # --stats-only on several datasets
+        out = [f"### relia check-demos: {verdict} (normalization stats only)", "",
+               "| Dataset | Format | Status | Findings |", "|---|---|---|---|",
+               *(f"| {cell(x['dataset'])} | {x['format']} | {x['verdict']} | "
+                 f"{len(x['findings'])} |" for x in d["datasets"])]  # fmt: skip
+        for x in d["datasets"]:
+            if x["findings"]:
+                out += ["", f"#### {cell(x['dataset'])}", "",
+                        *(f"- {cell(f['text'])}" for f in x["findings"])]  # fmt: skip
+        out += ["", "Not checked: the demos themselves (run without --stats-only)."]
+        return "\n".join(out)
     if "format" in d:  # --stats-only
         out = [f"### relia check-demos: {verdict} (normalization stats only)", "",
                *_table([("Dataset", d["dataset"]), ("Format", d["format"]),
