@@ -45,7 +45,9 @@ WHOLE = ("int", "uint")
 ENV_STATE = "observation.environment_state"
 PADDING = re.compile(r"(pad|padding|zero)[_\d]*", re.IGNORECASE)
 # A tenth of the pixels lie below q10 and a tenth above q90, so std >= sqrt(0.05) (q90 - q10), 0.22
-# of the spread. 0.05 leaves room for merged datasets, whose q10 and q90 are bounds over episodes.
+# of the spread. That holds within an episode. Over many, lerobot 0.7.0 stores the lowest q10 and
+# the highest q90 of any episode (#3804), hence the lower limit: a right std falls below 0.05 only
+# for a nearly uniform image (std under 0.05) with an odd episode or two.
 IMPOSSIBLE_CAMERA_STD = 0.05
 # both checked on lerobot 0.7.0, whose recompute_stats leaves cameras as they were
 CAMERA_NOTE = (
@@ -410,16 +412,19 @@ def _camera(key: str, st) -> list[dict]:
             "text": f"{key} is a camera in meta/info.json with no stats in meta/stats.json: a "
             f"policy that normalizes images by the dataset's mean and std has none. {CAMERA_NOTE}",
         }]  # fmt: skip
+    std = _numbers(st.get("std", []))
+    if not all(map(math.isfinite, std)):
+        return []  # reported as bad_stats
     if ratio := _impossible_std(st):
         return [{
             "issue": "impossible_camera_std", "feature": key, "name": None,
-            "value": max(_numbers(st["std"])),
-            "text": f"{key} has a pixel std of {max(_numbers(st['std'])):.2g}, which its own "
-            f"quantiles rule out ({ratio:.2g} of the q10-q90 spread; the least possible is 0.22). "
+            "value": max(std),
+            "text": f"{key} has a pixel std of {max(std):.2g}, which its own "
+            f"quantiles rule out ({ratio:.2g} of the q10-q90 spread; within an episode the least "
+            "possible is 0.22). "
             "lerobot 0.4.0 to 0.5.1 overflowed on camera stds (lerobot #3697), and files written "
             f"then stay wrong. {CAMERA_NOTE}",
         }]  # fmt: skip
-    std = [v for v in _numbers(st.get("std", [])) if math.isfinite(v)]
     if std and max(abs(v) for v in std) < BLANK_CAMERA_STD:
         return [{
             "issue": "blank_camera_stats", "feature": key, "name": None, "value": max(std),

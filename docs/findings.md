@@ -456,7 +456,10 @@ Among the datasets whose stats could be read (a dataset can be in several rows):
   datasets uploaded before that release, 60 of 80 have it (75%, 65-83%); of those uploaded since, 24
   of 90 (27%, 19-37%). We don't know which lerobot version wrote each file.
 - **Why it can't be right.** A tenth of the pixels lie below q10 and a tenth above q90, so the std is
-  at least 0.22 of the distance between them. relia flags a camera only below 0.05.
+  at least 0.22 of the distance between them. relia flags a camera only below 0.05, because lerobot
+  0.7.0 stores the lowest q10 and highest q90 of any episode, which can stretch that distance. A
+  correct std could still fall below 0.05 for a nearly uniform image with an odd episode or two; we
+  didn't see one in the cameras we decoded.
 - **Checked against the video.** For four flagged datasets we decoded one camera and computed the
   std: 0.16 to 0.27 where the files say 0.003 or less. For one unflagged dataset the file and the
   video agree to 0.002. One of the four is

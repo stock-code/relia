@@ -93,6 +93,16 @@ def test_a_camera_std_its_own_quantiles_rule_out(std):
     assert "blank" not in f["text"]
 
 
+@pytest.mark.parametrize("std", [[float("nan"), 0.0, 0.0], [0.0, 0.0, float("nan")]])
+def test_a_camera_std_with_nan_is_only_broken_stats(std):
+    assert [f["issue"] for f in audit(*_camera(std, 0.1, 0.8))] == ["bad_stats"]
+
+
+def test_the_least_possible_std_is_claimed_for_one_episode_only():
+    (f,) = audit(*_camera(0.004, 0.1, 0.8))
+    assert "within an episode the least possible is 0.22" in f["text"]
+
+
 @pytest.mark.parametrize("std,q10,q90", [(0.2, 0.1, 0.8), (0.05, 0.1, 0.8), (0.03, 0.40, 0.48)])
 def test_a_plausible_camera_std_is_clean(std, q10, q90):
     assert audit(*_camera(std, q10, q90)) == []
