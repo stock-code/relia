@@ -236,3 +236,34 @@ def test_the_documented_command_runs_with_a_partly_played_chunk(follow, tmp_path
     code, got = _run(capsys, *argv)
     assert code == 0 and got["chunk_jumps"]["played"] == 5
     assert got["chunk_jumps"]["worst"]["ratio"] == pytest.approx(1.0)
+
+
+def test_an_on_off_gripper_that_toggles_between_chunks_is_not_a_jump():
+    # NVIDIA/Isaac-GR00T#830 also keeps gripper transitions apart from joint motion.
+    outs = _chunks(offset=0.05)
+    for i, c in enumerate(outs):
+        c[:, 2] = float(i % 2)  # open for one chunk, closed for the next
+    got = chunk_jumps(outs)
+    assert got["worst"]["index"] == 1 and got["worst"]["ratio"] < 4  # the arm's own largest jump
+    assert [d["on_off"] for d in got["per_dimension"]] == [False, False, True]
+    only = chunk_jumps([c[:, 2:] for c in outs])
+    assert only["checked"] is False and "on/off" in only["reason"]
+
+
+def test_the_outputs_name_the_on_off_action_they_did_not_judge(tmp_path, capsys):
+    def behave(obs, _i):
+        t = round(float(obs["t"][0]))
+        c = _path(t)
+        c[:, 2] = float(t // H % 2)
+        return 200, {"actions": c.tolist()}
+
+    srv, url = _http_server(behave)
+    argv = ["check-server", url, "--obs", _episode(tmp_path), "--max-boundary-jump", "3"]
+    try:
+        assert main(argv) == 0
+        assert "on/off, not judged: dimension 2" in capsys.readouterr().out
+        assert main([*argv, "--markdown"]) == 0
+        card = capsys.readouterr().out
+        assert "on/off actions (dimension 2)" in card.split("Not checked:")[1]
+    finally:
+        srv.shutdown()

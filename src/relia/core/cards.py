@@ -166,6 +166,8 @@ def server_card(r: dict, code: int) -> str:
         missing.append("action range (--stats)")
     if jumps and not jumps["checked"]:
         missing.append(f"jumps at chunk boundaries ({jumps['reason']})")
+    elif jumps and (off := [d["name"] for d in jumps["per_dimension"] if d["on_off"]]):
+        missing.append(f"jumps of on/off actions ({', '.join(off)})")
     if missing:
         out += ["", "Not checked: " + "; ".join(missing) + "."]
     return "\n".join(out)

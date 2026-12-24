@@ -118,7 +118,7 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   (`http-json`, `openpi-ws`, `groot-zmq`), `server_metadata`, `calls`, `warmup`, `latency_ms` (`p50`, `p95`,
   `p99`, `max`), `deadline_ms`, `action_shape`, `distinct_outputs`, `sensitivity_checked`,
   `synthetic_probe`, `problems`, `chunk_jumps` (`checked`, else `reason`; `limit`, `boundaries`,
-  `played`, `worst` and `per_dimension`: each `name`, `jump_max`, `usual_step`, `ratio`); with `--stats`, `action_bounds` (`ok`, `expected_dim`, `got_dim`,
+  `played`, `worst` and `per_dimension`: each `name`, `jump_max`, `usual_step`, `ratio`, `on_off`: two values only, never `worst`); with `--stats`, `action_bounds` (`ok`, `expected_dim`, `got_dim`,
   `out_of_range`: worst first, each `name`, `got_min`, `got_max`, `lo`, `hi`).
 - `relia check-demos DATASET --json`: the dataset check, episode indices included.
 - Errors with `--json` print `{"verdict": "error", "exit_code": 2, "error": "..."}` on stdout.

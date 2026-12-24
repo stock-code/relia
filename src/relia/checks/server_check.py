@@ -714,7 +714,9 @@ def chunk_jumps(outs: list, played: int | None = None, names: list | None = None
     observations, PLAYED actions apart (default: the whole chunk). The usual step is the p95
     one, or STEP_FLOOR of the widest dimension's or REST_FLOOR of the dimension's own
     largest action if that is larger, so a joint that holds still doesn't fail on noise. `worst`
-    is the dimension with the largest ratio. Nothing to measure: checked False, with a reason."""
+    is the dimension with the largest ratio, leaving out on/off ones (only two values, such as a
+    binary gripper: a toggle is a whole-range step wherever it falls). Nothing to measure:
+    checked False, with a reason."""
 
     def skip(why: str) -> dict:
         return {"checked": False, "reason": why}
@@ -743,27 +745,33 @@ def chunk_jumps(outs: list, played: int | None = None, names: list | None = None
     usual = np.maximum(np.maximum(usual, REST_FLOOR * np.abs(a).max(axis=(0, 1))), 1e-6)
     jumps = np.abs(a[1:, 0] - a[:-1, -1])
     ratios = jumps.max(axis=0) / usual
+    on_off = [len(np.unique(a[:, :, i])) == 2 for i in range(dims)]
+    if all(on_off):
+        return skip("every action dimension is on/off (only two values)")
     named = names is not None and len(names) == dims
     per = [
         {"index": i, "name": str(names[i]) if named else f"dimension {i}",
          "step_median": float(med[i]), "step_p95": float(p95[i]),
          "usual_step": float(usual[i]),
          "jump_max": float(jumps[:, i].max()), "ratio": round(float(ratios[i]), 2),
-         "boundary": int(np.argmax(jumps[:, i])) + 1}
+         "boundary": int(np.argmax(jumps[:, i])) + 1, "on_off": on_off[i]}
         for i in range(dims)
     ]  # fmt: skip
-    return {"checked": True, "boundaries": len(outs) - 1, "played": int(m),
-            "worst": per[int(np.argmax(ratios))], "per_dimension": per}  # fmt: skip
+    worst = per[int(np.argmax(np.where(on_off, -1.0, ratios)))]
+    return {"checked": True, "boundaries": len(outs) - 1, "played": int(m), "worst": worst,
+            "per_dimension": per}  # fmt: skip
 
 
 def jumps_text(j: dict) -> str:
     """The chunk-boundary line of the report (plain and Markdown say the same)."""
     w = j["worst"]
+    off = [d["name"] for d in j["per_dimension"] if d["on_off"]]
     limit = "no limit set" if j["limit"] is None else f"the limit is {j['limit']:g}x"
     return (
         f"largest jump {w['ratio']:.1f}x the usual step, on {w['name']}: {w['jump_max']:.3g} from "
         f"chunk {w['boundary']} to chunk {w['boundary'] + 1}, against {w['usual_step']:.3g} inside "
         f"a chunk; {j['boundaries']} boundaries, {j['played']} actions played per chunk; {limit}"
+        + (f"; on/off, not judged: {', '.join(off)}" if off else "")
     )
 
 
