@@ -1,5 +1,5 @@
-"""Paste-ready Markdown cards for check-demos, check-eval, check-server, guard, compare, rank, gate
-and drift (`--markdown`).
+"""Paste-ready Markdown cards for check-demos, check-eval, check-server, guard, compare, rank, gate,
+drift and transfer (`--markdown`).
 
 Each card is drawn from the same report the command prints with `--json`, so the two never
 disagree; the caller scrubs the server token from the finished text."""
@@ -355,3 +355,24 @@ def drift_card(d: dict, code: int) -> str:
     out = [f"### relia drift: {'DRIFT' if d['verdict'] == 'alarm' else 'OK'}", "",
            *_table(rows), "", cell(d["sentence"])]  # fmt: skip
     return "\n".join(out + _tail(d, list(d.get("score_notes") or [])))
+
+
+def transfer_card(d: dict, code: int) -> str:
+    """relia transfer's Sim-to-Real Transfer Card: each checkpoint's gap, then each pair's order."""
+    from relia.core.transfer import gap_text, headline, side_text
+
+    score = d["metric"] == "score"
+    out = [f"### relia transfer: {cell(headline(d))}", "",
+           f"| Checkpoint | Sim {'mean score' if score else 'success'} (95% CI) | "
+           f"Real {'mean score' if score else 'success'} (95% CI) | "
+           "Real − sim, points (95% CI) | Verdict |", "|---|---|---|---|---|"]  # fmt: skip
+    for c in d["checkpoints"]:
+        out.append(f"| {cell(c['name'])} | {side_text(c['sim'])} | {side_text(c['real'])} | "
+                   f"{gap_text(c)} | {c['gap_verdict']} |")  # fmt: skip
+    if d["pairs"]:
+        out += ["", "| Pair | Does sim's order hold? | Detail |", "|---|---|---|"]
+        out += [f"| {cell(p['a'])} vs {cell(p['b'])} | {p['status']} | {cell(p['sentence'])} |"
+                for p in d["pairs"]]  # fmt: skip
+    lines = ["Sim and real episodes are counted separately, baseline only."
+             + (" Each pair is judged at 95% on its own." if d["pairs"] else "")]  # fmt: skip
+    return "\n".join(out + _tail(d, [*lines, *d["notes"]]))
