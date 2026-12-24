@@ -448,3 +448,26 @@ def test_strict_passes_a_valid_0_7_1_aloha_command_and_fails_each_new_trap(
     (ckpt / "config.json").write_text(json.dumps({**SMOLVLA_ALOHA, "type": "pi0_fast"}))
     assert main(["check-eval", ok, "--strict"]) == 1
     capsys.readouterr()
+
+
+def _libero(config):
+    cmd = ["lerobot-eval", "--policy.path=o/n", "--env.type=libero"]
+    return {w.issue: w.text for w in preflight(cmd, {**FINETUNED, **config})}
+
+
+def test_a_config_that_stores_images_height_first_is_read_as_such():
+    # 8 of 118 public LIBERO checkpoints (24 Dec 2026) declare [256, 256, 3], not [3, 256, 256];
+    # the advice was "trained on 256x3 images ... --env.observation_width=3"
+    shape = {"type": "VISUAL", "shape": [256, 256, 3]}
+    cams = {"observation.images.image": shape, "observation.images.image2": shape}
+    text = _libero({"input_features": cams})["#5185"]
+    assert "256x256" in text and "--env.observation_width=256" in text and "256x3 " not in text
+    ok = {k: {"type": "VISUAL", "shape": [360, 360, 3]} for k in cams}
+    assert "#5185" not in _libero({"input_features": ok})
+
+
+def test_a_short_chunk_is_not_told_to_play_more_steps_than_it_has():
+    # n_action_steps=10 with chunk_size=8 is an error in lerobot's SmolVLAConfig
+    for n in (8, 10):
+        assert "#4614" not in _libero({"chunk_size": n, "n_action_steps": n})
+    assert "#4614" in _libero({"chunk_size": 25, "n_action_steps": 25})

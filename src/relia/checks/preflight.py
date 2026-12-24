@@ -206,6 +206,14 @@ def lerobot_before_071() -> bool:
     return tuple(int(x) for x in parts) < (0, 7, 1)
 
 
+def _size(shape: list) -> tuple[int, int]:
+    """(height, width) of an image feature: [C, H, W] as lerobot writes it, or [H, W, C] as some
+    published checkpoints declare it."""
+    channels = (1, 3, 4)
+    last = shape[0] not in channels and shape[2] in channels
+    return (shape[0], shape[1]) if last else (shape[1], shape[2])
+
+
 def _true(value: str | None) -> bool:
     return (value or "").strip().lower() in {"true", "1", "yes", "on"}
 
@@ -279,7 +287,7 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                 )
             )
     if env == "metaworld" and images:
-        sizes = sorted({tuple(v[1:]) for v in images.values()})
+        sizes = sorted({_size(v) for v in images.values()})
         flags = [f"--{k}" for k in ("env.observation_width", "env.observation_height") if k in args]
         if flags or any(hw != facts.size for hw in sizes):
             th, tw = next((hw for hw in sizes if hw != facts.size), sizes[0])
@@ -305,7 +313,7 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
     if facts and images and ptype == "smolvla" and env != "metaworld":  # measured on SmolVLA
         h = _int_flag(args, "env.observation_height", facts.size[0])
         w = _int_flag(args, "env.observation_width", facts.size[1])
-        trained = {tuple(s[1:]) for s in images.values()}
+        trained = {_size(s) for s in images.values()}
         if (h, w) not in trained:
             th, tw = sorted(trained)[0]
             out.append(
@@ -350,7 +358,8 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
             )
     steps = _int_flag(args, "policy.n_action_steps", int(config.get("n_action_steps") or 0))
     chunk = config.get("chunk_size")
-    if ptype == "smolvla" and env == "libero" and chunk and steps == chunk:
+    # measured at 50 steps against 10: a chunk of 10 or less is already short, and can't play 10
+    if ptype == "smolvla" and env == "libero" and chunk and steps == chunk and chunk > 10:
         out.append(
             Warning_(
                 "#4614",
