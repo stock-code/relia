@@ -87,6 +87,15 @@ relia import <new eval folder> --name new --policy <new checkpoint> --env libero
 relia compare runs/old runs/new
 ```
 
+If the same checkpoints ran in simulation and on the real robot, `relia transfer` shows how far
+the simulator is from the robot, and whether the checkpoint that wins in simulation also wins on
+the robot. It is new: so far it has only run on simulator results, not on a real robot's.
+
+```bash
+relia transfer --pair old=<old sim results>:<old robot results> \
+  --pair new=<new sim results>:<new robot results>
+```
+
 In another repository's CI, the [GitHub Action](https://github.com/stock-code/relia/blob/main/action.yml) (`uses: stock-code/relia@main`)
 runs `relia gate` on two result files or evaluation outputs, on success or (`metric: score`) on
 mean partial credit. More: [comparing, ranking and gating](https://github.com/stock-code/relia/blob/main/docs/commands.md#compare-rank-and-gate-in-ci).

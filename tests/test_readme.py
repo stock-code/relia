@@ -185,3 +185,9 @@ def test_front_page_names_every_stack_relia_reads():
         assert name in status, name
     item3 = README.split("**3.")[1].split("**4.")[0]
     assert "norm_stats.json" in item3 and "modality.json" in item3
+
+
+def test_transfer_is_shown_and_says_what_it_has_not_been_tried_on():
+    jobs = README[README.index("## What you can do") : README.index("## Documentation")]
+    assert "relia transfer --pair old=<old sim results>:<old robot results>" in jobs
+    assert "only run on simulator results" in jobs
