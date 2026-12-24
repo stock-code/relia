@@ -2019,7 +2019,7 @@ def cmd_check_server(args) -> int:
         rep = server_check.run(
             args.url, n=args.n, warmup=args.warmup, obs=obs, timeout=args.timeout,
             deadline_ms=deadline, sensitivity=not args.no_sensitivity, bounds=bounds,
-            margin=args.stats_margin, wait=args.wait,
+            margin=args.stats_margin, wait=args.wait, fps=args.fps, chunk_size=args.chunk_size,
         )  # fmt: skip
     except server_check.ServerError as exc:
         return bad(server_check.failure(args.url, exc, obs))
@@ -2903,8 +2903,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     cs.add_argument("--n", type=int, default=10, help="timed calls (default 10)")
     cs.add_argument("--warmup", type=int, default=2, help="untimed calls first (default 2)")
-    cs.add_argument("--fps", type=float, help="control rate; with --chunk-size sets the deadline")
-    cs.add_argument("--chunk-size", type=int, help="actions per chunk the robot plays")
+    cs.add_argument(
+        "--fps", type=float,
+        help="control rate; the deadline is chunk size / fps (without --chunk-size, the chunk "
+        "horizon in the server's reply)",
+    )  # fmt: skip
+    cs.add_argument("--chunk-size", type=int, help="actions per chunk the robot plays (with --fps)")
     cs.add_argument(
         "--deadline-ms", type=float, help="round-trip budget in ms (instead of --fps/--chunk-size)"
     )
@@ -3110,7 +3114,10 @@ def main(argv: list[str] | None = None) -> int:
         "or zmq:// GR00T; blocks on a p95 over the deadline, NaN/Inf, changing shape or "
         "frozen actions",
     )
-    gd.add_argument("--fps", type=float, help="--server: control rate; with --chunk-size")
+    gd.add_argument(
+        "--fps", type=float,
+        help="--server: control rate (without --chunk-size, the reply's chunk horizon is used)",
+    )  # fmt: skip
     gd.add_argument("--chunk-size", type=int, help="--server: actions per chunk the robot plays")
     gd.add_argument("--deadline-ms", type=float, help="--server: round-trip budget in ms")
     gd.add_argument("--server-obs", metavar="FILE", help="--server: one real observation as JSON")

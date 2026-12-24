@@ -51,6 +51,10 @@ class ServerError(Exception):
     """The server could not be probed: unreachable, timed out, an error reply, a bad answer."""
 
 
+class NoHorizon(ServerError):
+    """--fps without --chunk-size, and the reply has no one chunk horizon to take."""
+
+
 class NotUp(ServerError):
     """Nothing answers at the address yet: a server still loading looks like this, so --wait
     tries again. Any answer, even a refusal, is a plain ServerError: waiting can't change it."""
@@ -603,9 +607,12 @@ def run(
     bounds: dict | None = None,
     margin: float = STATS_MARGIN,
     wait: float = 0.0,
+    fps: float | None = None,
+    chunk_size: int | None = None,
 ) -> dict:
     """Probe the server: warmup calls not timed, then n timed calls with distinct inputs. With
-    WAIT, a server that is not up yet gets that many seconds to start (never timed).
+    WAIT, a server that is not up yet gets that many seconds to start (never timed). FPS with
+    no DEADLINE_MS: the deadline is the reply's chunk horizon / fps (NoHorizon if it has none).
     Raises ServerError when it can't be probed; otherwise returns the report (verdict ok or
     failed, with problems)."""
     t = transport or (connect_when_up(url, timeout, wait) if wait > 0 else connect(url, timeout))
@@ -622,6 +629,11 @@ def run(
     finally:
         t.close()
     lat = percentiles(times)
+    shapes = sorted({a.shape for a in outs})
+    chunk_from = "given" if chunk_size is not None else None
+    if fps is not None and deadline_ms is None and len(shapes) == 1:
+        chunk_size, chunk_from = horizon(shapes[0]), "server reply"
+        deadline_ms = chunk_size / fps * 1000
     problems = []
     if deadline_ms is not None and lat["p95"] > deadline_ms:
         problems.append(
@@ -631,7 +643,6 @@ def run(
     bad = sum(int(not np.all(np.isfinite(a))) for a in outs)
     if bad:
         problems.append(f"{bad} of {n} replies have NaN or Inf actions")
-    shapes = sorted({a.shape for a in outs})
     if len(shapes) > 1:
         problems.append(
             "the action shape changes between calls: " + ", ".join(str(list(s)) for s in shapes)
@@ -652,11 +663,26 @@ def run(
     return {
         "url": url, "transport": t.name, "server_metadata": _scrub(_plain(t.metadata)),
         "calls": n, "warmup": warmup, "latency_ms": lat, "deadline_ms": deadline_ms,
+        "fps": fps, "chunk_size": chunk_size, "chunk_size_from": chunk_from,
         "action_shape": list(shapes[0]) if len(shapes) == 1 else None,
         "distinct_outputs": distinct, "sensitivity_checked": bool(sensitivity and varied),
         "synthetic_probe": obs is None, "verdict": "failed" if problems else "ok",
         "problems": problems, **({"action_bounds": held} if held else {}),
     }  # fmt: skip
+
+
+def horizon(shape: tuple) -> int:
+    """The chunk horizon in a reply's action shape: (H, D) or (1, H, D). Anything else (one
+    action, a batch of several, more axes) has no single horizon: NoHorizon."""
+    if len(shape) == 2:
+        return int(shape[0])
+    if len(shape) == 3 and shape[0] == 1:
+        return int(shape[1])
+    raise NoHorizon(
+        f"--fps without --chunk-size takes the chunk horizon from the reply, but its actions "
+        f"have shape {list(shape)} (not [horizon, dim] or [1, horizon, dim]): pass --chunk-size "
+        "N (the actions the robot plays per call) or --deadline-ms"
+    )
 
 
 def _by_keys(bounds: dict, keys: list) -> dict:
@@ -777,16 +803,18 @@ def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, pr
         raise ValueError("--warmup must be 0 or more")
     if not 0 <= wait < math.inf:
         raise ValueError(f"--{prefix}wait must be 0 or more seconds")
-    if (fps is None) != (chunk_size is None):
-        raise ValueError("--fps and --chunk-size go together: the deadline is chunk_size / fps")
+    if chunk_size is not None and fps is None:
+        raise ValueError("--chunk-size needs --fps: the deadline is chunk_size / fps")
     if deadline_ms is not None and fps is not None:
-        raise ValueError("give either --deadline-ms or --fps with --chunk-size, not both")
+        raise ValueError("give either --deadline-ms or --fps (with or without --chunk-size), "
+                         "not both")  # fmt: skip
     named = {"fps": fps, "chunk-size": chunk_size, "deadline-ms": deadline_ms,
              f"{prefix}timeout": timeout}  # fmt: skip
     for name, v in named.items():
         if v is not None and v <= 0:
             raise ValueError(f"--{name} must be above 0")
-    deadline = chunk_size / fps * 1000 if fps is not None else deadline_ms
+    # --fps alone: run() takes the horizon from the reply, so no deadline yet
+    deadline = chunk_size / fps * 1000 if chunk_size is not None else deadline_ms
     if not obs_path:
         return deadline, None
     try:
@@ -807,7 +835,7 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
         "; relia sent its small synthetic observation: pass "
         f"--{prefix}obs FILE with one real observation for this policy"
         if obs is None
-        and not isinstance(exc, NotUp)
+        and not isinstance(exc, NotUp | NoHorizon)
         and not str(exc).startswith(("could not reach", "a ws://", "a zmq://", "ping failed"))
         and TOKEN_ENV not in str(exc)
         else ""
@@ -820,6 +848,22 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
     return _redact(f"{shown}: {str(exc).replace(url, shown)}{hint}", token)
 
 
+def deadline_text(rep: dict) -> str:
+    """The deadline line of the report (plain and Markdown say the same)."""
+    if rep["deadline_ms"] is None:
+        if rep.get("fps") is not None:
+            return ("not checked: the chunk size could not be taken from the server's reply (its "
+                    "shape changes); pass --chunk-size")  # fmt: skip
+        return "no deadline given (--fps, with or without --chunk-size, or --deadline-ms)"
+    ok = rep["latency_ms"]["p95"] <= rep["deadline_ms"]
+    text = f"{rep['deadline_ms']:.1f} ms; p95 is {'within' if ok else 'over'} it"
+    if rep.get("chunk_size_from") == "server reply":
+        text += (f" ({rep['chunk_size']} actions per chunk, taken from the server's reply at "
+                 f"{rep['fps']:g} fps: this assumes the robot plays the whole chunk; if it plays "
+                 f"fewer, pass --chunk-size)")  # fmt: skip
+    return text
+
+
 def lines(rep: dict, prefix: str = "") -> list[str]:
     lat = rep["latency_ms"]
     out = [
@@ -829,11 +873,7 @@ def lines(rep: dict, prefix: str = "") -> list[str]:
         f"max {lat['max']:.1f} ms (n={rep['calls']}; from {rep['calls']} calls the p95 and p99 "
         "are close to the slowest call)",
     ]
-    if rep["deadline_ms"] is None:
-        out.append("deadline: no deadline given (--fps and --chunk-size, or --deadline-ms)")
-    else:
-        ok = lat["p95"] <= rep["deadline_ms"]
-        out.append(f"deadline: {rep['deadline_ms']:.1f} ms; p95 is {'within' if ok else 'over'} it")
+    out.append("deadline: " + deadline_text(rep))  # --chunk-size in check-server and guard
     shape = rep["action_shape"]
     out.append(
         f"actions: shape {shape if shape is not None else 'changes'}, "

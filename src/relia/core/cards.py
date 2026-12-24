@@ -112,10 +112,19 @@ def eval_card(d: dict, code: int, env: str | None = None) -> str:
 def server_card(r: dict, code: int) -> str:
     lat = r["latency_ms"]
     if r["deadline_ms"] is None:
-        deadline = "not given (--fps and --chunk-size, or --deadline-ms)"
+        deadline = (
+            "not checked: the chunk size could not be taken from the server's reply"
+            if r.get("fps") is not None
+            else "not given (--fps, with or without --chunk-size, or --deadline-ms)"
+        )
     else:
         ok = lat["p95"] <= r["deadline_ms"]
         deadline = f"{r['deadline_ms']:.1f} ms: p95 {'within' if ok else 'over'} it"
+        if r.get("chunk_size_from") == "server reply":
+            deadline += (
+                f" ({r['chunk_size']} actions per chunk at {r['fps']:g} fps, taken from the "
+                "server's reply: assumes the robot plays the whole chunk)"
+            )
     shape = r["action_shape"] if r["action_shape"] is not None else "changes between calls"
     rows = [
         ("Endpoint", f"{endpoint(r['url'])} ({r['transport']})"),

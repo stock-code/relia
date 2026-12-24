@@ -165,7 +165,7 @@ def test_obs_file_is_sent_and_varied(serve, capsys, tmp_path):
     [
         ["ftp://x"],
         ["http://x", "--n", "1"],
-        ["http://x", "--fps", "30"],
+        ["http://x", "--chunk-size", "10"],
         ["http://x", "--fps", "30", "--chunk-size", "10", "--deadline-ms", "5"],
         ["http://x", "--deadline-ms", "-1"],
         ["http://x", "--obs", "/nonexistent/obs.json"],
