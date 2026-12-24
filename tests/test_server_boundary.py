@@ -229,3 +229,10 @@ def test_openpi_websocket_replies_are_measured_too(tmp_path, capsys):
     finally:
         srv.shutdown()
     assert code == 1 and got["chunk_jumps"]["worst"]["ratio"] == pytest.approx(26.0)
+
+
+def test_the_documented_command_runs_with_a_partly_played_chunk(follow, tmp_path, capsys):
+    argv = (follow(), "--obs", _episode(tmp_path, step=5), "--fps", "15", "--chunk-size", "5")
+    code, got = _run(capsys, *argv)
+    assert code == 0 and got["chunk_jumps"]["played"] == 5
+    assert got["chunk_jumps"]["worst"]["ratio"] == pytest.approx(1.0)
