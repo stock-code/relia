@@ -24,7 +24,7 @@ DEFAULT_SEVERITIES = (0.25, 0.5, 1.0)
 # `relia --help` lists the commands by the stage of work they serve, as docs/commands.md does.
 HELP_GROUPS = (
     ("Start and audit", ("demo", "check-demos", "check-eval", "check-server", "import")),
-    ("Compare, rank and gate", ("compare", "rank", "gate", "drift", "report")),
+    ("Compare, rank and gate", ("compare", "rank", "gate", "transfer", "drift", "report")),
     ("Real robot and pre-session guard", ("guard", "check-robot", "check-calibration",
                                           "check-view", "check-pose", "replay-scripted",
                                           "race-real")),
@@ -1287,6 +1287,80 @@ def cmd_rank(args) -> int:
         print("Policies ran different tasks: their means are not comparable.")
     if skipped:
         print(f"Skipped {skipped} rows with no score.")
+    return 0
+
+
+def _split_pair(spec: str) -> tuple[str, str, str]:
+    """--pair NAME=SIM:REAL. With more than one colon, the split where both paths exist."""
+    name, eq, rest = spec.partition("=")
+    parts = rest.split(":")
+    splits = [(":".join(parts[:i]), ":".join(parts[i:])) for i in range(1, len(parts))]
+    if len(splits) > 1:
+        splits = [s for s in splits if all(x and Path(x).exists() for x in s)]
+    if not (eq and name.strip() and len(splits) == 1 and all(splits[0])):
+        raise ValueError(f"--pair takes NAME=SIM:REAL (two paths that exist), got {spec!r}")
+    return name.strip(), *splits[0]
+
+
+def _transfer_sides(args) -> list[tuple[str, list, list]]:
+    """(name, sim rows, real rows) per checkpoint; ValueError or OSError says what is wrong."""
+    from relia.core.importer import load_rows, run_names
+
+    sims, reals = args.sim or [], args.real or []
+    if args.pair and (sims or reals):
+        raise ValueError("give checkpoints with --pair or with --sim and --real, not both")
+    if not args.pair and not sims and not reals:
+        raise ValueError("transfer needs --sim and --real, or --pair NAME=SIM:REAL")
+    if len(sims) != len(reals):
+        raise ValueError(f"--sim and --real go together, one of each per checkpoint: got "
+                         f"{len(sims)} --sim and {len(reals)} --real")  # fmt: skip
+    asked = [_split_pair(p) for p in args.pair or []]
+    names = [name for name, _, _ in asked]
+    if twice := sorted({n for n in names if names.count(n) > 1}):
+        raise ValueError(f"--pair names {', '.join(twice)} twice: each checkpoint needs its own")
+    paths = [(s, r) for _, s, r in asked] or list(zip(sims, reals, strict=True))
+    for s, r in paths:
+        if Path(s).resolve() == Path(r).resolve():
+            raise ValueError(f"sim and real are the same file: {s}")
+    flat = [Path(x) for sr in paths for x in sr]
+    loaded = []
+    for i, (path, run) in enumerate(zip(flat, run_names(flat), strict=True)):
+        eps, said = load_rows(path, run)
+        for note in said:
+            print(f"note: {note}", file=sys.stderr)
+        if not eps:
+            raise ValueError(f"no rows in {path}")
+        if len(runs := sorted({e.run for e in eps})) > 1:
+            raise ValueError(f"{path} holds more than one run ({', '.join(runs)}): one file per "
+                             "checkpoint")  # fmt: skip
+        side, other, what = (
+            ("--sim", "real", "real-robot episodes") if i % 2 == 0
+            else ("--real", "sim", "simulated episodes")
+        )  # fmt: skip
+        if any(e.env == other for e in eps):
+            raise ValueError(f"{path} holds {what}, but was given as {side}: swapped?")
+        loaded.append(eps)
+    if not names:
+        names = [eps[0].run for eps in loaded[::2]]
+        if len(set(names)) < len(names):
+            names = run_names([Path(s) for s in sims])
+    return list(zip(names, loaded[::2], loaded[1::2], strict=True))
+
+
+def cmd_transfer(args) -> int:
+    if getattr(args, "markdown", False):
+        from relia.core.cards import transfer_card
+
+        return _markdown_card(cmd_transfer, args, transfer_card)
+    from relia.core.transfer import lines, transfer
+
+    try:
+        report = transfer(_transfer_sides(args), args.metric)
+    except (OSError, ValueError) as e:
+        return _json_error(str(e)) if args.json else _input_error(str(e))
+    if args.json:
+        return _print_json(report)
+    print("\n".join(lines(report)))
     return 0
 
 
@@ -2724,6 +2798,31 @@ def main(argv: list[str] | None = None) -> int:
         help="the ranking as a paste-ready Markdown table (for a PR, an issue or a model card)",
     )  # fmt: skip
     rk.set_defaults(fn=cmd_rank)
+
+    tr = sub.add_parser(
+        "transfer", help="sim vs real robot: each checkpoint's gap, and does sim's ranking hold?"
+    )
+    tr.add_argument(
+        "--pair", action="append", metavar="NAME=SIM:REAL",
+        help="one checkpoint: its sim and its real-robot results (rows or an evaluation output, "
+        "as compare); repeat it to check sim's ranking of 2 or more",
+    )  # fmt: skip
+    tr.add_argument("--sim", action="append", help="a checkpoint's sim results, with --real")
+    tr.add_argument(
+        "--real", action="append",
+        help="the same checkpoint's real-robot results (repeat both, in the same order)",
+    )  # fmt: skip
+    tr.add_argument(
+        "--metric", choices=("success", "score"), default="success",
+        help="score: mean partial credit in [0, 1] (each row's score; success as 1/0 where a row "
+        "recorded none; a side with no score at all is an error)",
+    )  # fmt: skip
+    tr.add_argument("--json", action="store_true", help="the report as JSON (errors too, exit 2)")
+    tr.add_argument(
+        "--markdown", action="store_true",
+        help="a paste-ready Sim-to-Real Transfer Card (for a PR, a model card or release notes)",
+    )  # fmt: skip
+    tr.set_defaults(fn=cmd_transfer)
 
     ra = sub.add_parser("race", help="run A and B on the same seeds until the paired test decides")
     ra.add_argument("--a", required=True, help="current policy (Hub id or checkpoint dir)")

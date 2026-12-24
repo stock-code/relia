@@ -26,6 +26,7 @@ simulators) and run `relia <command>`, or `uv run relia <command>` from a checko
 | inspect-robots logs, without leaving inspect-robots | `inspect-robots analyze relia <log.json>... --json --out <dir>` (writes `reliability-card.md`; operator re-judgements count; a partial-credit rubric adds mean scores with 95% intervals: `runs[].mean_score`, `head_to_head.score`, `rank_score`) | inspect-robots' own |
 | Is B better than A | `relia compare <a> <b> --json` (`--markdown` instead: a paste-ready card for a PR or model card, with `--by-task` and `--sequential` too; rows, or an evaluation output read directly: lerobot-eval folder, inspect-robots log, vla-evaluation-harness file, IsaacLab-Arena results, CSV; a multi-benchmark recording needs `relia import --benchmark` first) | 0 verdict printed, 2 no shared cell or bad input |
 | Several checkpoints, same seeds | `relia pick`, `relia rank --json` (`--markdown`: a paste-ready leaderboard table; `--metric score` ranks on mean partial credit; a policy with no score is exit 2) | 0, 2 bad input |
+| Sim results and real-robot results of the same checkpoints | `relia transfer --pair <name>=<sim>:<real> --pair ... --json` (or one checkpoint with `--sim <path> --real <path>`; `--markdown`: a paste-ready Sim-to-Real Transfer Card; `--metric score` for mean partial credit): the gap per checkpoint, and whether sim's ranking holds on the real robot | 0 any result, a rank reversal included, 2 bad input |
 | Two policies, run until clear | `relia race` (sim), `relia race-eval` (two lerobot-eval commands), `relia race-real` (an arm, with a person) | 0, 2 bad input |
 | First run of a policy in sim | `relia check --policy <ckpt> --env <env> --task <task>` (loads it, runs 2 episodes, checks known traps, estimates the time) | 0, 2 bad input |
 | Run one policy through stress cells | `relia run --policy <ckpt> --env <env> --task <task> --name <run> --out <dir>` | 0, 2 bad input |
@@ -105,6 +106,13 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `notices`, `seeds_assumed` (a lerobot-eval run recorded no seeds: pairing is by episode order),
   `metric` (`success`, or `score` with `--metric score`: `mean` is then mean partial credit in [0, 1]),
   `score_notes` (with `--metric score`: how many of a policy's rows had no score and counted 1/0).
+- `relia transfer --pair NAME=SIM:REAL ... --json`: `metric`, `checkpoints` (`name`, `sim` and
+  `real`: each `run`, `tasks`, `n`, `k`, `rate`, `ci`, or `mean` and `ci` under `--metric score`;
+  `gap` = real minus sim, `gap_ci`, `gap_verdict` = `real lower`, `real higher`,
+  `no meaningful difference` or `can't tell yet`), `pairs` (`a`, `b`, `status`, `sim` and `real`:
+  each `diff` (b minus a), `diff_ci`, `verdict`, `paired`, `n_a`, `n_b`; `real_trials_needed` per
+  checkpoint, `sentence`), `counts` per status, `notes`, `notices`. `status`: `confirmed`,
+  `flipped`, `underpowered_real`, `real_tie` or `sim_tie`.
 - `relia check-server URL --json`: `verdict` (`ok`, `failed`), `exit_code`, `transport`
   (`http-json`, `openpi-ws`, `groot-zmq`), `server_metadata`, `calls`, `warmup`, `latency_ms` (`p50`, `p95`,
   `p99`, `max`), `deadline_ms`, `action_shape`, `distinct_outputs`, `sensitivity_checked`,
