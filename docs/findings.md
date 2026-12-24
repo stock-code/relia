@@ -494,7 +494,7 @@ Not checked: the videos and episodes themselves, beyond the five cameras above; 
 was trained on these stats or did worse for it; datasets without the `LeRobot` tag; gated ones; and
 the 75 random datasets with no `stats.json`.
 
-## 19. The plain LIBERO eval command hits a known trap on about one public checkpoint in five, with no error
+## 19. The plain LIBERO eval command hits a known trap, with no error, on about one public LIBERO checkpoint in five
 On 24 December 2026 (UTC) the Hugging Face Hub listed 33,838 public models tagged `lerobot`. We read the
 `config.json` of 400: the 100 most downloaded, 100 drawn at random from the rest, and 200 more drawn at
 random from the models whose card names a simulated benchmark dataset (LIBERO, PushT, ALOHA sim or

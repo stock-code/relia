@@ -63,6 +63,13 @@ def test_which_configs_lerobot_refuses(config, stops):
     assert ckpt.stops("libero", config) is stops
 
 
+@pytest.mark.parametrize("features", [["x"], {"observation.images.image": None}, {}, None, "x"])
+def test_an_oddly_shaped_config_is_counted_not_a_crash(monkeypatch, features):
+    monkeypatch.setattr(ckpt.pf, "load_config", lambda link: _smolvla(input_features=features))
+    got = ckpt.check({"id": "o/m", "sha": "a", "group": "benchmark", "env": "libero"}, waits=())
+    assert got["unreadable"] == "not a policy config (no type or input_features)"
+
+
 def test_the_summary_accounts_for_every_model_and_a_rerun_repeats_it(monkeypatch, tmp_path):
     listed = [{"id": f"o/m{i}", "sha": f"{i:040x}", "downloads": 0,
                "tags": ["dataset:HuggingFaceVLA/libero"]} for i in range(8)]  # fmt: skip

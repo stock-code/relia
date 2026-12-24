@@ -143,7 +143,11 @@ def check(entry: dict, waits=WAITS) -> dict:
             config = pf.load_config(link)
             if not isinstance(config, dict):
                 raise ValueError("not a JSON object")
-            if not isinstance(config.get("type"), str) or not config.get("input_features"):
+            features = config.get("input_features")
+            shaped = isinstance(features, dict) and all(
+                isinstance(v, dict) for v in features.values()
+            )
+            if not (isinstance(config.get("type"), str) and features and shaped):
                 raise ValueError("no policy type")
             env = entry["env"].partition(":")[0]
             traps = pf.preflight(command(entry), config) if entry["env"] else []
