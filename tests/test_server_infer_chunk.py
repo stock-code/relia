@@ -132,6 +132,7 @@ def test_guard_with_fps_alone(serve, capsys, tmp_path):
     out = capsys.readouterr().out
     assert code == 0 and mark.exists(), out
     assert "deadline: 320.0 ms" in out and "taken from the server's reply" in out
+    assert "pass --chunk-size)" in out and "--server-chunk-size" not in out  # guard's own flag
 
 
 def test_guard_with_fps_alone_blocks_a_reply_without_horizon(serve, capsys, tmp_path):

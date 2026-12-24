@@ -848,19 +848,19 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
     return _redact(f"{shown}: {str(exc).replace(url, shown)}{hint}", token)
 
 
-def deadline_text(rep: dict, flag: str = "chunk-size") -> str:
+def deadline_text(rep: dict) -> str:
     """The deadline line of the report (plain and Markdown say the same)."""
     if rep["deadline_ms"] is None:
         if rep.get("fps") is not None:
             return ("not checked: the chunk size could not be taken from the server's reply (its "
-                    f"shape changes); pass --{flag}")  # fmt: skip
+                    "shape changes); pass --chunk-size")  # fmt: skip
         return "no deadline given (--fps, with or without --chunk-size, or --deadline-ms)"
     ok = rep["latency_ms"]["p95"] <= rep["deadline_ms"]
     text = f"{rep['deadline_ms']:.1f} ms; p95 is {'within' if ok else 'over'} it"
     if rep.get("chunk_size_from") == "server reply":
         text += (f" ({rep['chunk_size']} actions per chunk, taken from the server's reply at "
                  f"{rep['fps']:g} fps: this assumes the robot plays the whole chunk; if it plays "
-                 f"fewer, pass --{flag})")  # fmt: skip
+                 f"fewer, pass --chunk-size)")  # fmt: skip
     return text
 
 
@@ -873,7 +873,7 @@ def lines(rep: dict, prefix: str = "") -> list[str]:
         f"max {lat['max']:.1f} ms (n={rep['calls']}; from {rep['calls']} calls the p95 and p99 "
         "are close to the slowest call)",
     ]
-    out.append("deadline: " + deadline_text(rep, f"{prefix}chunk-size"))
+    out.append("deadline: " + deadline_text(rep))  # --chunk-size in check-server and guard
     shape = rep["action_shape"]
     out.append(
         f"actions: shape {shape if shape is not None else 'changes'}, "
