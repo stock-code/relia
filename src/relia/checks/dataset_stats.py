@@ -9,6 +9,8 @@ Three traps that live only in the metadata and break training or rollout without
 - a numeric feature declared in info.json with no entry in stats.json (#5719: add_features and
   modify_features write the column but not its stats, so the normalizer passes it through raw);
 - stats that can't be right: NaN or Inf, a negative std, min above max, quantiles out of order;
+- an integer or bool policy feature (#5852): the normalizer casts the stats to its dtype, so a
+  std of 0.4 becomes 0 and values reach 1e8, and a bool feature crashes;
 - a joint whose 1st and 99th percentiles are equal: pi05's QUANTILES normalization divides by
   q99 - q01 (lerobot #5716);
 - feature names that are a string or don't match the feature's width (#5551), stats whose length
@@ -32,8 +34,11 @@ from relia.checks.preflight import hub_repo
 NEAR_ZERO_STD = 1e-4
 # bookkeeping columns: a single task or a fixed index is not a joint that stopped moving
 INDEX_COLUMNS = {"timestamp", "frame_index", "episode_index", "index", "task_index"}
-NUMERIC = ("float", "int", "uint")  # a bool column (e.g. next.done) is not normalized
+NUMERIC = ("float", "int", "uint")  # a bool column gets the dtype check only (_dtype)
 CAMERA = ("video", "image")
+WHOLE = ("int", "uint")
+# typed ENV by lerobot, which its policies' normalizers skip (gaussian_actor's aside)
+ENV_STATE = "observation.environment_state"
 BLANK_CAMERA_STD = 1e-3  # pixel std in 0..1; real cameras in 12 public sets: 0.009 to 0.31
 QUANTILE = re.compile(r"q\d\d")
 
@@ -156,6 +161,8 @@ def audit(info: dict, stats: dict) -> list[dict]:
         if isinstance(spec, dict) and str(spec.get("dtype")) in CAMERA:
             found.extend(_camera(key, stats.get(key)))
             continue
+        if isinstance(spec, dict):
+            found.extend(_dtype(key, str(spec.get("dtype")), stats.get(key)))
         if not isinstance(spec, dict) or not _is_numeric(spec) or key in INDEX_COLUMNS:
             continue
         found.extend(_names(key, spec))
@@ -232,6 +239,47 @@ def _names(key: str, spec: dict) -> list[dict]:
         "text": f"{key} names are {got} for a feature of width {width}: tools that pair "
         "names with values (lerobot #5551) read the wrong joint or fail. Write one name per "
         "value.",
+    }]  # fmt: skip
+
+
+def _dtype(key: str, dtype: str, st) -> list[dict]:
+    """An integer or bool feature that lerobot's NormalizerProcessorStep normalizes: it casts the
+    stats to the feature's dtype. It is handed observation.* and the exact "action" key only, and
+    passes a feature without stats through untouched."""
+    if key != "action" and (not key.startswith("observation.") or key == ENV_STATE):
+        return []
+    whole = dtype.startswith(WHOLE)
+    if not isinstance(st, dict) or not st or not (whole or dtype == "bool"):
+        return []
+    text = f"{key} is {dtype}, and lerobot's normalizer casts the stats to that dtype "
+    if whole:
+        std = [v for v in _numbers(st.get("std", [])) if math.isfinite(v)]
+        cut = [v for v in std if 0 < v < 1]
+        mean = [v for v in _numbers(st.get("mean", [])) if math.isfinite(v)]
+        why = []
+        if cut:
+            why.append(
+                f"std {min(cut):.3g} becomes 0, so MEAN_STD divides by 1e-8 and values reach "
+                "1e8 with no error"
+            )
+        elif any(v != int(v) for v in std + mean):
+            why.append(
+                "its mean and std are cut to whole numbers, so MEAN_STD gives wrong values with "
+                "no error"
+            )
+        if key == "action":
+            why.append(
+                "the other features' stats are cut to whole numbers too, and a saved checkpoint "
+                "(state_dict()) keeps them that way"
+            )
+        if not why:
+            return []
+        text += f"(lerobot #5852): {'; '.join(why)}."
+    else:
+        text += "and subtracts, which raises NotImplementedError on bool (lerobot #5852)."
+    return [{
+        "issue": "non_float_policy_feature", "feature": key, "name": None, "value": dtype,
+        "text": f"{text} Cast it to float32 before normalization.",
     }]  # fmt: skip
 
 
@@ -347,7 +395,8 @@ def _broken(key: str, st: dict, hint: str = "") -> list[dict]:
 
 CHECKED = {
     "lerobot": "near-zero std #5289, features without stats #5719, NaN/Inf/negative std/min "
-    "above max, quantiles #5716, names #5551, stats shapes, one-frame episodes #5333, camera stats",
+    "above max, quantiles #5716, integer or bool policy features #5852, names #5551, stats shapes, "
+    "one-frame episodes #5333, camera stats",
     "openpi": "near-zero std, NaN/Inf/negative std, q01 above or equal to q99, mean/std/q01/q99 "
     "lengths; trailing all-zero padding to the model's width is not a trap",
     "groot": "near-zero std, NaN/Inf/negative std/min above max (#795), q01 above or equal to "
