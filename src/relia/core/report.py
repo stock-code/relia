@@ -608,13 +608,16 @@ def load_runs(
 
 
 def summary_text(
-    run_files: list[Path], published: dict[str, float] | None = None, combine: bool = False
+    run_files: list[Path],
+    published: dict[str, float] | None = None,
+    combine: bool = False,
+    metric: str = "success",
 ) -> str:
     """The report's summary as plain text, for a terminal or a chat message."""
     import re
 
     runs, _ = load_runs(run_files, combine)
-    lines = summary(runs, published or {})
+    lines = summary(runs, published or {}, metric=metric)
     body = ["- " + html.unescape(re.sub(r"<[^>]+>", "", x)) for x in lines]
     return "\n".join([*notices(runs.values()), *body])
 

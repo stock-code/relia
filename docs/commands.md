@@ -27,7 +27,7 @@ relia check-eval '<lerobot-eval command>' --markdown  # the same check as a past
 relia import <lerobot-eval output dir> --name pi05 --policy <checkpoint> --env libero \
   --out runs/pi05 --seed 1000   # judge lerobot-eval runs (LIBERO, any benchmark): compare, gate, report
 relia import logs/run.json --name pi05_arm --out runs/pi05_arm   # an inspect-robots EvalLog (real or sim)
-inspect-robots analyze relia logs/a.json logs/b.json --out cards   # the same verdicts inside inspect-robots: intervals, paired verdict, rank, card
+inspect-robots analyze relia logs/a.json logs/b.json --out cards   # the same verdicts inside inspect-robots: intervals, paired verdict, rank, card; a partial-credit rubric (any score strictly between 0 and 1) adds each run's mean score with a 95% interval (data runs[].mean_score, score_ci), a mean-score head-to-head (head_to_head.score) and a rank on mean score (rank_score), next to the success ones
 relia import episodes.csv --name mine --out runs/mine   # any per-episode CSV: success, optional seed, task, axis, severity, label
 relia import recording-<eval_id>.sqlite --name oft --out runs/oft   # AI2 vla-evaluation-harness (or its <benchmark>_aggregate.json); --benchmark picks one of several
 relia import arena_out/ --name gr00t --out runs/gr00t   # NVIDIA IsaacLab-Arena: every episode_results[_rebuild<N>][_rank<M>].jsonl under the folder (report/ skipped); task = job_name (else the folder); pairs on (task, rebuild, rank, env_id, episode_in_env), assuming the same Arena seed and number of envs; progress.overall_score becomes the [0, 1] score for --metric score; episodes with a null success are left out with a note

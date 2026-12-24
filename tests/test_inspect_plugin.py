@@ -236,3 +236,73 @@ def test_ci_runs_the_analyzer_inside_released_inspect_robots():
     assert os.access(script, os.X_OK)
     text = script.read_text()
     assert "inspect-robots analyze relia" in text and "reliability-card.md" in text
+
+
+# ---- partial-credit [0, 1] scores (rubrics that give 0.25, 0.5, ...) -------------------------
+
+
+def _wobble(mean, n, phase=0.0):
+    """N partial-credit scores around MEAN, none of them 0 or 1."""
+    import math
+
+    return [round(mean + 0.1 * math.sin(i + phase), 4) for i in range(n)]
+
+
+def test_binary_logs_get_no_score_fields(tmp_path):
+    items = [_item(tmp_path, n, {"s0": _ok(k, 20)}, checkpoint=n) for n, k in (("a", 5), ("b", 15))]
+    a = ReliaAnalyzer().analyze(items)
+    assert all("mean_score" not in r and "score_ci" not in r for r in a.data["runs"])
+    assert "score" not in a.data["head_to_head"] and "rank_score" not in a.data
+    assert "mean score" not in a.text.lower()
+    assert "mean score" not in a.files["reliability-card.md"].lower()
+
+
+def test_two_partial_credit_logs_that_tie_on_success_differ_on_mean_score(tmp_path):
+    an = _item(tmp_path, "base", {"s0": _wobble(0.35, 40)}, checkpoint="base")
+    bn = _item(tmp_path, "tuned", {"s0": _wobble(0.75, 40, 1.0)}, checkpoint="tuned")
+    a = ReliaAnalyzer().analyze([an, bn])
+    runs = {r["run"]: r for r in a.data["runs"]}
+    assert runs["base"]["k"] == runs["tuned"]["k"] == 0  # binary success ties at 0/40
+    assert abs(runs["base"]["mean_score"] - 0.35) < 0.02
+    assert abs(runs["tuned"]["mean_score"] - 0.75) < 0.02
+    lo, hi = runs["base"]["score_ci"]
+    assert lo < runs["base"]["mean_score"] < hi
+    h = a.data["head_to_head"]
+    assert h["decision"] != "B better"  # success alone can't see it
+    s = h["score"]
+    assert s["decision"] == "B better" and s["paired"] is True and s["pairs"] == 40
+    assert 0.3 < s["diff"] < 0.5 and 0 < s["diff_ci"][0] < s["diff_ci"][1]
+    assert "base's mean score is 0.35" in a.text
+    assert s["sentence"] in a.text and h["sentence"] in a.text
+    assert "Mean score" in a.files["reliability-card.md"]
+    json.dumps(a.data)
+
+
+def test_a_few_equal_gaps_cannot_settle_mean_score(tmp_path):
+    an = _item(tmp_path, "a", {"s0": [0.2, 0.2, 0.2]}, checkpoint="a")
+    bn = _item(tmp_path, "b", {"s0": [0.5, 0.5, 0.5]}, checkpoint="b")
+    s = ReliaAnalyzer().analyze([an, bn]).data["head_to_head"]["score"]
+    assert s["decision"] == "can't tell yet" and "no spread" in s["sentence"]
+
+
+def test_three_partial_credit_logs_are_ranked_on_mean_score(tmp_path):
+    items = [
+        _item(tmp_path, name, {"s0": _wobble(m, 40, i)}, checkpoint=name)
+        for i, (name, m) in enumerate((("low", 0.3), ("mid", 0.5), ("high", 0.8)))
+    ]
+    a = ReliaAnalyzer().analyze(items)
+    places = a.data["rank_score"]["places"]
+    assert [p["policy"] for p in places] == ["high", "mid", "low"]
+    assert abs(places[0]["mean"] - 0.8) < 0.02 and places[0]["ci"][0] < 0.8 < places[0]["ci"][1]
+    assert "Rank on mean score" in a.text
+    assert [p["policy"] for p in a.data["rank"]["places"]]  # the success rank is still there
+    json.dumps(a.data)
+
+
+def test_one_partial_credit_log_mixed_with_binary_ones_turns_scores_on(tmp_path):
+    an = _item(tmp_path, "bin", {"s0": _ok(10, 20)}, checkpoint="bin")
+    bn = _item(tmp_path, "part", {"s0": _wobble(0.5, 20)}, checkpoint="part")
+    a = ReliaAnalyzer().analyze([an, bn])
+    runs = {r["run"]: r for r in a.data["runs"]}
+    assert runs["bin"]["mean_score"] == 0.5 and runs["part"]["mean_score"] is not None
+    assert "score" in a.data["head_to_head"]
