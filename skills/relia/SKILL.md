@@ -111,7 +111,8 @@ with `relia <command> crashed: ...` on stderr (a JSON error with `--json`) and t
   `gap` = real minus sim, `gap_ci`, `gap_verdict` = `real lower`, `real higher`,
   `no meaningful difference` or `can't tell yet`), `pairs` (`a`, `b`, `status`, `sim` and `real`:
   each `diff` (b minus a), `diff_ci`, `verdict`, `paired`, `n_a`, `n_b`; `real_trials_needed` per
-  checkpoint, `sentence`), `counts` per status, `notes`, `notices`. `status`: `confirmed`,
+  checkpoint, null when it can't be estimated, `sentence`; an interval of [-1, 1] means too few
+  scores to know their spread), `counts` per status, `notes`, `notices`. `status`: `confirmed`,
   `flipped`, `underpowered_real`, `real_tie` or `sim_tie`.
 - `relia check-server URL --json`: `verdict` (`ok`, `failed`), `exit_code`, `transport`
   (`http-json`, `openpi-ws`, `groot-zmq`), `server_metadata`, `calls`, `warmup`, `latency_ms` (`p50`, `p95`,

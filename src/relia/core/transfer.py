@@ -20,10 +20,11 @@ from relia.core.axes import ENVS
 from relia.core.demo import notices
 from relia.core.report import _mean_ci, mean_score, pair, starts
 from relia.core.stats import (
+    NO_SPREAD_MIN,
+    NO_SPREAD_WIDTH,
     _score_need,
     compare,
     compare_scores,
-    no_spread,
     signed_points,
     trials_needed,
     wilson,
@@ -46,7 +47,7 @@ def needed_on_real(
     when there is none to use."""
     margin = abs(margin)
     if metric == "score":
-        if min(len(a), len(b)) < 2:
+        if _flat(a) or _flat(b):
             return None
         return _score_need(margin, math.hypot(_mean_ci(list(a))[2], _mean_ci(list(b))[2]))
     centre = (sum(a) + sum(b) + 2) / (len(a) + len(b) + 4)
@@ -54,11 +55,37 @@ def needed_on_real(
     return trials_needed(lo, lo + margin)
 
 
+def _flat(xs: Sequence[float]) -> bool:
+    """Too few scores to know their spread: one, or under 30 that are all the same. Three runs
+    that each score 0.5 do not prove a mean of exactly 0.5."""
+    return len(xs) < 2 or (len(xs) < NO_SPREAD_MIN and max(xs) - min(xs) < NO_SPREAD_WIDTH)
+
+
+def _judge(a: list, b: list, metric: str, paired: bool, clusters: list | None = None):
+    """(difference b - a, its 95% interval, the decision), as `relia compare` decides it. The
+    interval is the whole range, -1 to 1, when a side's scores can't show their spread."""
+    if metric != "score":
+        v = compare(a, b, paired=paired, clusters=clusters)
+        return v.diff, list(v.diff_ci), v.decision
+    v = compare_scores(a, b, paired=paired, clusters=clusters)
+    gaps = [[y - x for x, y in zip(a, b, strict=True)]] if paired else [a, b]
+    if any(_flat(xs) for xs in gaps):
+        return v.diff, [-1.0, 1.0], "can't tell yet"
+    return v.diff, list(v.diff_ci), v.decision
+
+
+def _replayed(eps: Rows) -> tuple[int, int]:
+    """(episodes that record a starting state, how many different ones there are)."""
+    seen = [(e.task, e.params["start"]) for e in eps if e.params.get("start") is not None]
+    return len(seen), len(set(seen))
+
+
 def _side(eps: Rows, metric: str) -> dict:
     out = {"run": eps[0].run, "tasks": sorted({e.task for e in eps}), "n": len(eps)}
     if metric == "score":
         s = mean_score(eps)
-        return {**out, "mean": s.mean, "ci": list(s.ci) if s.ci else None}
+        flat = _flat([store.score(e) for e in eps])
+        return {**out, "mean": s.mean, "ci": None if flat or not s.ci else list(s.ci)}
     k = sum(e.success for e in eps)
     return {**out, "k": k, "rate": k / len(eps), "ci": list(wilson(k, len(eps)))}
 
@@ -66,14 +93,13 @@ def _side(eps: Rows, metric: str) -> dict:
 def _versus(a: Rows, b: Rows, metric: str) -> dict:
     """Checkpoint B minus A in one place, judged as `relia compare` judges it."""
     value = store.score if metric == "score" else lambda e: e.success
-    judge = compare_scores if metric == "score" else compare
     if any(len({e.slot for e in eps}) < len(eps) for eps in (a, b)):
         # a seed used twice (two sessions in one file): count every episode, don't pair
         xa, xb, paired = [value(e) for e in a], [value(e) for e in b], False
     else:
         xa, xb, paired = pair(a, b, value=value)
-    v = judge(xa, xb, paired=paired, clusters=starts(a, b) if paired else None)
-    return {"diff": v.diff, "diff_ci": list(v.diff_ci), "verdict": v.decision, "paired": paired,
+    diff, ci, verdict = _judge(xa, xb, metric, paired, starts(a, b) if paired else None)
+    return {"diff": diff, "diff_ci": ci, "verdict": verdict, "paired": paired,
             "n_a": len(xa), "n_b": len(xb)}  # fmt: skip
 
 
@@ -96,6 +122,8 @@ def _lead(side: dict, who: str) -> str:
     d, (lo, hi) = side["diff"], side["diff_ci"]
     if who == "a":
         d, lo, hi = -d, -hi, -lo
+    if (lo, hi) == (-1.0, 1.0):
+        return f"{signed_points(d)} points, no interval"
     return f"{signed_points(d)} points, 95% {signed_points(lo)} to {signed_points(hi)}"
 
 
@@ -104,7 +132,9 @@ def _episodes(side: dict) -> str:
     return f"{a} episodes each" if a == b else f"{a} and {b} episodes"
 
 
-def _sentence(a: str, b: str, sim: dict, real: dict, status: str, need: int | None) -> str:
+def _sentence(
+    a: str, b: str, sim: dict, real: dict, status: str, need: int | None, replayed: bool
+) -> str:
     s = _winner(sim)
     if s is None:
         text = f"sim does not separate {a} and {b} ({b} {_lead(sim, 'b')})"
@@ -128,8 +158,15 @@ def _sentence(a: str, b: str, sim: dict, real: dict, status: str, need: int | No
         )
     text = f"{in_sim}; the real robot can't tell yet ({win} {_lead(real, s)}, {_episodes(real)}). "
     n = min(real["n_a"], real["n_b"])
+    if replayed:
+        return text + "Its episodes replay the same starting states: it takes new ones to settle."
     if need is None:
-        return text + "Its scores have too little spread to say how many more episodes it takes."
+        return text + (
+            "Too few real scores to know their spread: run at least "
+            f"{NO_SPREAD_MIN} per checkpoint."
+        )
+    if need <= n and abs(real["diff"]) >= abs(sim["diff"]) and real["diff"] * sim["diff"] > 0:
+        return text + "Its lead is as large as sim's, on too few episodes to be sure: run more."
     if need <= n:
         return text + (
             f"About {need} each would show a gap as large as sim's, so the gap is probably "
@@ -158,10 +195,10 @@ def _notes(points: list[tuple[str, dict[str, Rows]]], raw, metric: str) -> list[
                     f"{missing} of {name}'s {len(eps)} {side} episodes record no score: they "
                     "count as 1 for a success and 0 for a failure."
                 )
-            seen = [(e.task, e.params["start"]) for e in eps if e.params.get("start") is not None]
-            if len(set(seen)) < len(seen):
+            count, states = _replayed(eps)
+            if states < count:
                 out.append(
-                    f"{name}: {len(seen)} {side} episodes replay {len(set(seen))} starting states, "
+                    f"{name}: {count} {side} episodes replay {states} starting states, "
                     f"so the {side} interval and the gap's are narrower than they should be."
                 )
         # lerobot-eval and IsaacLab-Arena only ever run simulators
@@ -207,26 +244,27 @@ def transfer(checkpoints: list[tuple[str, Rows, Rows]], metric: str = "success")
                 )
         points.append((name, sides))
 
-    judge = compare_scores if metric == "score" else compare
     value = store.score if metric == "score" else lambda e: e.success
     rows = []
     for name, sides in points:
-        v = judge([value(e) for e in sides["sim"]], [value(e) for e in sides["real"]], paired=False)
-        verdict = {"A better": "real lower", "B better": "real higher"}.get(v.decision, v.decision)
+        xs = [[value(e) for e in sides[s]] for s in SIDES]
+        gap, ci, decision = _judge(*xs, metric, paired=False)
+        verdict = {"A better": "real lower", "B better": "real higher"}.get(decision, decision)
         rows.append({"name": name, **{s: _side(sides[s], metric) for s in SIDES},
-                     "gap": v.diff, "gap_ci": list(v.diff_ci), "gap_verdict": verdict})  # fmt: skip
+                     "gap": gap, "gap_ci": ci, "gap_verdict": verdict})  # fmt: skip
 
     pairs = []
     for (a, ea), (b, eb) in combinations(points, 2):
         sim, real = (_versus(ea[s], eb[s], metric) for s in SIDES)
         status = _status(sim, real)
         need = None
-        if status == "underpowered_real":
+        replayed = any(n > states for n, states in (_replayed(e["real"]) for e in (ea, eb)))
+        if status == "underpowered_real" and not replayed:
             xs = [[value(e) for e in eps["real"]] for eps in (ea, eb)]
             need = needed_on_real(sim["diff"], *xs, metric)
         pairs.append({"a": a, "b": b, "status": status, "sim": sim, "real": real,
                       "real_trials_needed": need,
-                      "sentence": _sentence(a, b, sim, real, status, need)})  # fmt: skip
+                      "sentence": _sentence(a, b, sim, real, status, need, replayed)})  # fmt: skip
     notes = _notes(points, checkpoints, metric)
     if any(p["real_trials_needed"] for p in pairs):
         notes.append(
@@ -256,10 +294,9 @@ def side_text(side: dict) -> str:
 def gap_text(c: dict) -> str:
     """real - sim in points, with its 95% interval."""
     lo, hi = c["gap_ci"]
-    text = f"{signed_points(c['gap'])} ({signed_points(lo)} to {signed_points(hi)})"
-    if c["gap_verdict"] == "can't tell yet" and no_spread(lo, hi):
-        text += ", too few scores without spread"
-    return text
+    if (lo, hi) == (-1.0, 1.0):
+        return f"{signed_points(c['gap'])} (no interval: too few scores to know their spread)"
+    return f"{signed_points(c['gap'])} ({signed_points(lo)} to {signed_points(hi)})"
 
 
 def headline(d: dict) -> str:

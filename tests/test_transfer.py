@@ -188,6 +188,22 @@ def test_enough_real_trials_already_is_not_told_to_run_more(tmp_path, capsys):
     assert "probably smaller on the real robot" in p["sentence"]
 
 
+def test_a_larger_real_gap_is_never_called_smaller():
+    sim = eps("a", 0, 50, "sim"), eps("b", 30, 50, "sim", order=1)
+    real = eps("a", 0, 2, "real"), eps("b", 2, 2, "real")
+    (p,) = transfer([("a", sim[0], real[0]), ("b", sim[1], real[1])])["pairs"]
+    if p["status"] == "underpowered_real":
+        assert "probably smaller" not in p["sentence"]
+    # +80 points on the arm, all from one starting state: new states are what is missing
+    one = [
+        [replace(e, params={"start": 0}) for e in eps(r, k, 20, "real", order=o)]
+        for r, k, o in (("a", 2, 1), ("b", 18, 2))
+    ]
+    (p,) = transfer([("a", sim[0], one[0]), ("b", sim[1], one[1])])["pairs"]
+    assert p["status"] == "underpowered_real" and p["real_trials_needed"] is None
+    assert "starting states" in p["sentence"] and "probably smaller" not in p["sentence"]
+
+
 # ---- partial credit -----------------------------------------------------------------------
 
 
@@ -238,6 +254,23 @@ def test_metric_score_single_real_episode_has_no_interval(tmp_path, capsys):
     assert d["checkpoints"][0]["real"]["ci"] is None
     assert d["checkpoints"][0]["gap_verdict"] == "can't tell yet"
     assert run(capsys, *argv)[0] == run(capsys, *argv, "--markdown")[0] == 0
+
+
+def test_a_few_identical_scores_are_not_an_exact_mean():
+    """Three real runs that all score 0.5 say nothing about the spread: no firm gap or winner."""
+    sim_a = eps("a", 60, 60, "sim", scores=_scores(1, 60, 0.3))
+    sim_b = eps("b", 60, 60, "sim", scores=_scores(2, 60, 0.8))
+    flat = eps("a", 3, 3, "real", scores=[0.5] * 3)
+    varied = eps("b", 20, 20, "real", scores=_scores(3, 20, 0.8))
+    d = transfer([("a", sim_a, flat), ("b", sim_b, varied)], "score")
+    c = d["checkpoints"][0]
+    assert c["real"]["ci"] is None and c["gap_verdict"] == "can't tell yet"
+    (p,) = d["pairs"]
+    assert p["status"] == "underpowered_real" and p["real_trials_needed"] is None
+    assert "at least 30" in p["sentence"] and "probably smaller" not in p["sentence"]
+    many = eps("a", 40, 40, "real", scores=[0.5] * 40)  # 40 the same is evidence
+    d = transfer([("a", sim_a, many)], "score")
+    assert d["checkpoints"][0]["gap_verdict"] == "real higher"
 
 
 # ---- what the reader must be told ---------------------------------------------------------
