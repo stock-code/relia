@@ -14,13 +14,13 @@ from relia.cli import main
 def _lerobot(tmp_path, trap=False):
     info, stats = _meta()
     if trap:
-        stats["action"] = _stat([10.0, 0.0, 10.0, 10.0, 10.0, 10.0])
+        stats["observation.state"] = _stat([10.0, 0.0, 10.0, 10.0, 10.0, 10.0])
     return _write(tmp_path / ("trap" if trap else "clean"), info, stats)
 
 
 def _mix(tmp_path, trap=False):
     """A LeRobot folder, an OpenPI norm_stats.json and a GR00T folder; the LeRobot one has a
-    near-zero action std when trap is set."""
+    near-zero state std when trap is set."""
     return [_lerobot(tmp_path, trap), _write_openpi(tmp_path, _openpi()),
             _write_groot(tmp_path, _groot_stats())]  # fmt: skip
 

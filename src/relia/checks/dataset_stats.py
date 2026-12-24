@@ -12,10 +12,14 @@ Three traps that live only in the metadata and break training or rollout without
 - an integer or bool policy feature (#5852): the normalizer casts the stats to its dtype, so a
   std of 0.4 becomes 0 and values reach 1e8, and a bool feature crashes;
 - a joint whose 1st and 99th percentiles are equal: pi05's QUANTILES normalization divides by
-  q99 - q01 (lerobot #5716);
+  q99 - q01;
 - feature names that are a string or don't match the feature's width (#5551), stats whose length
   doesn't match the feature's shape, fewer frames than episodes (#5333);
-- a camera with no stats, or a std of zero (every frame the same: a blank or dead camera).
+- a camera with no stats, a std of zero (every frame the same: a blank or dead camera), or a std
+  its own quantiles rule out: lerobot 0.4.0 to 0.5.1 overflowed uint8 pixels (fixed by #3697 in
+  0.6.0, which leaves the stats already written as they are).
+
+Only what lerobot normalizes is held to its normalizer: cameras, observation.* and "action".
 """
 
 from __future__ import annotations
@@ -39,6 +43,19 @@ CAMERA = ("video", "image")
 WHOLE = ("int", "uint")
 # typed ENV by lerobot, which its policies' normalizers skip (gaussian_actor's aside)
 ENV_STATE = "observation.environment_state"
+PADDING = re.compile(r"(pad|padding|zero)[_\d]*", re.IGNORECASE)
+# A tenth of the pixels lie below q10 and a tenth above q90, so std >= sqrt(0.05) (q90 - q10), 0.22
+# of the spread. That holds within an episode. Over many, lerobot 0.7.0 stores the lowest q10 and
+# the highest q90 of any episode (#3804), hence the lower limit: a right std falls below 0.05 only
+# for a nearly uniform image (std under 0.05) with an odd episode or two.
+IMPOSSIBLE_CAMERA_STD = 0.05
+# both checked on lerobot 0.7.0, whose recompute_stats leaves cameras as they were
+CAMERA_NOTE = (
+    "By default lerobot-train uses ImageNet's camera stats instead, so this bites with "
+    "--dataset.use_imagenet_stats=false or in code that reads stats.json. To recompute: python -m "
+    "lerobot.scripts.augment_dataset_quantile_stats --repo-id=<owner/name> --overwrite, which "
+    "also pushes to the Hub (lerobot-edit-dataset's recompute_stats skips cameras)."
+)
 BLANK_CAMERA_STD = 1e-3  # pixel std in 0..1; real cameras in 12 public sets: 0.009 to 0.31
 QUANTILE = re.compile(r"q\d\d")
 
@@ -151,6 +168,20 @@ def _is_numeric(spec: dict) -> bool:
     return str(spec.get("dtype", "")).startswith(NUMERIC)
 
 
+def _normalized(key: str) -> bool:
+    """Whether lerobot's normalizer is ever handed this (non-camera) feature. It passes over
+    next.reward, success, camera_extrinsics.*, action.* and the rest, whatever their stats."""
+    return key == "action" or (key.startswith("observation.") and key != ENV_STATE)
+
+
+def _padding(name: str, st: dict, i: int) -> bool:
+    """A dimension named as padding whose every value is 0: it is 0 at rollout too."""
+    if not PADDING.fullmatch(name):
+        return False
+    vals = [_numbers(st[f]) for f in ("mean", "std", "min", "max") if f in st]
+    return all(i < len(v) and v[i] == 0 for v in vals)
+
+
 def audit(info: dict, stats: dict) -> list[dict]:
     """Findings, each {"issue", "feature", "name", "value", "text"}; empty when clean."""
     features = info.get("features")
@@ -167,6 +198,8 @@ def audit(info: dict, stats: dict) -> list[dict]:
             continue
         found.extend(_names(key, spec))
         if key not in stats:
+            if not _normalized(key):
+                continue
             found.append({
                 "issue": "missing_stats", "feature": key, "name": None, "value": None,
                 "text": f"{key} is in meta/info.json but has no stats in meta/stats.json, so "
@@ -176,18 +209,28 @@ def audit(info: dict, stats: dict) -> list[dict]:
             continue
         st = stats[key] if isinstance(stats[key], dict) else {}
         found.extend(_shape(key, spec, st))
+        if not _normalized(key):
+            continue
         std = _numbers(st.get("std", []))
         names = action_names(spec.get("names"), len(std))
         still = set()
-        for name, s in zip(names, std, strict=True):
+        for i, (name, s) in enumerate(zip(names, std, strict=True)):
             if math.isfinite(s) and 0 <= s < NEAR_ZERO_STD:
                 still.add(name)
+                if _padding(name, st, i):
+                    continue
+                why = (
+                    "a policy trained on them can't move it, since lerobot multiplies the "
+                    "policy's output by this std at rollout. Fine if it should stay still; if "
+                    "not, record demos that move it."
+                    if key == "action"
+                    else "normalizing divides by almost nothing and any small move becomes huge "
+                    "at rollout, with no error (lerobot #5289). Drop the joint from the "
+                    "features or keep it out of normalization."
+                )
                 found.append({
                     "issue": "near_zero_std", "feature": key, "name": name, "value": s,
-                    "text": f"{key} {name} has std {s:.3g}: it barely moves in the demos, so "
-                    "normalizing divides by almost nothing and any small move becomes huge "
-                    "at rollout, with no error (lerobot #5289). Drop the joint from the "
-                    "features or keep it out of normalization.",
+                    "text": f"{key} {name} has std {s:.3g}: it barely moves in the demos, so {why}",
                 })  # fmt: skip
         found.extend(_quantiles(key, st, action_names(spec.get("names"), len(std)), still))
     for key, st in stats.items():
@@ -224,7 +267,8 @@ def _names(key: str, spec: dict) -> list[dict]:
         flat = [n for v in names.values() if isinstance(v, list | tuple) for n in v]
         ok = len(flat) == width if width is not None and flat else bool(flat)
     elif isinstance(names, list | tuple):
-        ok = width is None or len(names) == width
+        # a feature with rows and columns may name its axes instead, as lerobot's cameras do
+        ok = width is None or len(names) == width or 1 < len(spec["shape"]) == len(names)
     else:
         ok = False
     if ok:
@@ -246,7 +290,7 @@ def _dtype(key: str, dtype: str, st) -> list[dict]:
     """An integer or bool feature that lerobot's NormalizerProcessorStep normalizes: it casts the
     stats to the feature's dtype. It is handed observation.* and the exact "action" key only, and
     passes a feature without stats through untouched."""
-    if key != "action" and (not key.startswith("observation.") or key == ENV_STATE):
+    if not _normalized(key):
         return []
     whole = dtype.startswith(WHOLE)
     if not isinstance(st, dict) or not st or not (whole or dtype == "bool"):
@@ -287,8 +331,10 @@ def _shape(key: str, spec: dict, st: dict) -> list[dict]:
     width = _width(spec)
     if width is None:
         return []
+    # lerobot keeps one stat per value of the last axis when a feature has rows and columns
+    fits = {width, spec["shape"][-1]} if len(spec["shape"]) > 1 else {width}
     for field in ("std", "mean", "min", "max"):
-        if field in st and len(_flat(st[field])) != width:
+        if field in st and len(_flat(st[field])) not in fits:
             n = len(_flat(st[field]))
             return [{
                 "issue": "stats_shape_mismatch", "feature": key, "name": field, "value": n,
@@ -305,7 +351,7 @@ def _label(key: str, name: str) -> str:
 
 FLAT_WHY = {
     "lerobot": "pi05's QUANTILES normalization divides by q99 - q01, so any move off that value "
-    "becomes huge (lerobot #5716). Use MEAN_STD for this feature or drop the joint.",
+    "becomes huge. Use MEAN_STD for this feature or drop the joint.",
     "openpi": "openpi's quantile normalization (every model but pi0) divides by q99 - q01 + "
     "1e-6, so any move off that value becomes huge. Recompute the stats on data where it moves, "
     "or drop the dimension.",
@@ -348,15 +394,37 @@ def _quantiles(
     return out
 
 
+def _impossible_std(st: dict) -> float | None:
+    """The largest std / (q90 - q10) over a camera's channels when no channel's std is possible;
+    None when any could be right, or there are no quantiles to hold it to."""
+    std, lo, hi = (_numbers(st.get(f, [])) for f in ("std", "q10", "q90"))
+    if not std or not len(std) == len(lo) == len(hi):
+        return None
+    ratios = [s / (b - a) for s, a, b in zip(std, lo, hi, strict=True) if b - a > 0.02 and s >= 0]
+    worst = max(ratios, default=1.0)
+    return max(worst, 1e-9) if worst < IMPOSSIBLE_CAMERA_STD else None
+
+
 def _camera(key: str, st) -> list[dict]:
     if not isinstance(st, dict):
         return [{
             "issue": "missing_stats", "feature": key, "name": None, "value": None,
             "text": f"{key} is a camera in meta/info.json with no stats in meta/stats.json: a "
-            "policy that normalizes images by the dataset's mean and std has none to use. "
-            "Recompute the dataset's stats.",
+            f"policy that normalizes images by the dataset's mean and std has none. {CAMERA_NOTE}",
         }]  # fmt: skip
-    std = [v for v in _numbers(st.get("std", [])) if math.isfinite(v)]
+    std = _numbers(st.get("std", []))
+    if not all(map(math.isfinite, std)):
+        return []  # reported as bad_stats
+    if ratio := _impossible_std(st):
+        return [{
+            "issue": "impossible_camera_std", "feature": key, "name": None,
+            "value": max(std),
+            "text": f"{key} has a pixel std of {max(std):.2g}, which its own "
+            f"quantiles rule out ({ratio:.2g} of the q10-q90 spread; within an episode the least "
+            "possible is 0.22). "
+            "lerobot 0.4.0 to 0.5.1 overflowed on camera stds (lerobot #3697), and files written "
+            f"then stay wrong. {CAMERA_NOTE}",
+        }]  # fmt: skip
     if std and max(abs(v) for v in std) < BLANK_CAMERA_STD:
         return [{
             "issue": "blank_camera_stats", "feature": key, "name": None, "value": max(std),
@@ -395,8 +463,8 @@ def _broken(key: str, st: dict, hint: str = "") -> list[dict]:
 
 CHECKED = {
     "lerobot": "near-zero std #5289, features without stats #5719, NaN/Inf/negative std/min "
-    "above max, quantiles #5716, integer or bool policy features #5852, names #5551, stats shapes, "
-    "one-frame episodes #5333, camera stats",
+    "above max, equal quantiles, integer or bool policy features #5852, names #5551, stats shapes, "
+    "one-frame episodes #5333, camera stats #3697",
     "openpi": "near-zero std, NaN/Inf/negative std, q01 above or equal to q99, mean/std/q01/q99 "
     "lengths; trailing all-zero padding to the model's width is not a trap",
     "groot": "near-zero std, NaN/Inf/negative std/min above max (#795), q01 above or equal to "
@@ -478,13 +546,16 @@ NEAR_ZERO_WHY = {
 }
 
 
-def _vector(key: str, st: dict, labels: list[str], fmt: str) -> list[dict]:
-    """Near-zero std and quantile traps of one stats entry, each index named by labels."""
+def _vector(
+    key: str, st: dict, labels: list[str], fmt: str, unread: frozenset[str] = frozenset()
+) -> list[dict]:
+    """Near-zero std and quantile traps of one stats entry, each index named by labels. The
+    labels in unread are skipped: no policy input is made from them."""
     std = _numbers(st.get("std") or [])
     labels = labels + [f"{key}[{i}]" for i in range(len(labels), len(std))]
-    found, still = [], set()
+    found, still = [], set(unread)
     for name, s in zip(labels, std, strict=False):
-        if math.isfinite(s) and 0 <= s < NEAR_ZERO_STD:
+        if math.isfinite(s) and 0 <= s < NEAR_ZERO_STD and name not in unread:
             still.add(name)
             found.append({
                 "issue": "near_zero_std", "feature": key, "name": name, "value": s,
@@ -583,7 +654,9 @@ def audit_groot(stats: dict, modality: dict, info: dict | None = None) -> list[d
                 for i in range(lo, hi):
                     labels[i] = f"{kind}.{g}[{i}]"
             found.extend(_lengths(col, st, GROOT_FIELDS))
-            found.extend(_vector(col, st, labels, "groot"))
+            # GR00T reads only the slices, so a dimension outside them all is never normalized
+            unread = frozenset(name for i, name in enumerate(labels) if name == f"{col}[{i}]")
+            found.extend(_vector(col, st, labels, "groot", unread))
     hint = " (GR00T #795: merging datasets can turn a constant dimension's std into NaN)"
     for key, st in stats.items():
         if isinstance(st, dict) and key not in INDEX_COLUMNS:

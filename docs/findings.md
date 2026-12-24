@@ -425,6 +425,75 @@ stress.
   diffusion or VLA policies, which may vary less or more; stress other than latency and box
   shifts (finding 16); a real arm.
 
+## 18. Half of public LeRobot datasets with readable stats store a camera std that can't be right
+On 24 December 2026 (UTC) the Hugging Face Hub listed 90,796 public datasets tagged `LeRobot`. We ran
+`relia check-demos --stats-only` on 500 of them: the 250 most downloaded in the last 30 days, and
+250 drawn at random from the rest (seed 0). Only the random 250 say anything about the Hub as a
+whole. The script is `scripts/audit_hub_sample.py`; the counts, the 500 ids and the commit each was
+read at are in `docs/hub-dataset-audit.json`.
+
+| | Random 250 | Most downloaded 250 |
+|---|---|---|
+| Stats could be read | 170 | 105 |
+| LeRobot v2.1, no `meta/stats.json` (it keeps per-episode stats) | 52 | 67 |
+| v3.0 or v2.0, no `meta/stats.json` | 23 | 0 |
+| No `meta/info.json` | 3 | 18 |
+| Gated | 2 | 60 |
+
+Among the datasets whose stats could be read (a dataset can be in several rows):
+
+| Found | Random (n=170) | Most downloaded (n=105) |
+|---|---|---|
+| **Camera std that can't be right** | **84 (49%, 42-57%)** | 11 (10%, 6-18%) |
+| Any camera stats problem (also missing or blank) | 84 (49%, 42-57%) | 21 (20%, 14-29%) |
+| State or action normalization problem | 18 (11%, 7-16%) | 27 (26%, 18-35%) |
+| Action joint that never moves (fine if it should stay still) | 15 (9%, 5-14%) | 7 (7%, 3-13%) |
+| Feature names that don't match the values | 11 (6%, 4-11%) | 10 (10%, 5-17%) |
+
+- **Where the camera stds come from.** lerobot 0.4.0 to 0.5.1 squared `uint8` pixels without
+  widening them, so the variance overflowed and the std came out at or near 0. lerobot #3697 fixed
+  the code (first released in 0.6.0, 6 July 2026), but not the files already written. Of the random
+  datasets uploaded before that release, 60 of 80 have it (75%, 65-83%); of those uploaded since, 24
+  of 90 (27%, 19-37%). We don't know which lerobot version wrote each file.
+- **Why it can't be right.** A tenth of the pixels lie below q10 and a tenth above q90, so the std is
+  at least 0.22 of the distance between them. relia flags a camera only below 0.05, because lerobot
+  0.7.0 stores the lowest q10 and highest q90 of any episode, which can stretch that distance. A
+  correct std could still fall below 0.05 for a nearly uniform image with an odd episode or two; we
+  didn't see one in the cameras we decoded.
+- **Checked against the video.** For four flagged datasets we decoded one camera and computed the
+  std: 0.16 to 0.27 where the files say 0.003 or less. For one unflagged dataset the file and the
+  video agree to 0.002. One of the four is
+  [allenai/eval_molmoact_cup_stacking_in-distribution](https://reliarobotics.com/audit/?dataset=allenai/eval_molmoact_cup_stacking_in-distribution):
+  0.17, 0.17, 0.19 in the video, 0.003, 0.002, 0.002 in the file.
+- **When it matters.** By default `lerobot-train` replaces every camera's stats with ImageNet's, so
+  most training runs never see these numbers. They matter with `--dataset.use_imagenet_stats=false`
+  and a policy that normalizes images by mean and std (in lerobot 0.7.0: ACT, diffusion, multi-task
+  DiT and the Gaussian actor), or in your own code that reads `stats.json`.
+- **How to fix a file.** In lerobot 0.7.0, `lerobot-edit-dataset --operation.type recompute_stats`
+  leaves cameras as they were, even with `--operation.skip_image_video false`. `python -m
+  lerobot.scripts.augment_dataset_quantile_stats --repo-id=<owner/name> --overwrite` recomputes
+  them, and always pushes the result to the Hub. We ran its computation on a local copy of one
+  flagged dataset: the stds matched the video.
+- **It repeats.** A second draw of 500 at random (seed 1): 179 of the 341 with readable stats
+  have an impossible camera std (52%, 47-58%).
+- **The first run was wrong.** Before reading the flagged datasets by hand, relia also flagged
+  columns lerobot never normalizes (rewards, success flags, object colors, camera poses), padding,
+  and features with rows and columns, and it caught only 14 of the 84 camera stds, calling
+  those cameras blank. Those checks are fixed
+  and tested, and every number here is from the fixed version.
+
+Other examples: a state joint that never moves in
+[lerobot/tokyo_u_lsmo](https://reliarobotics.com/audit/?dataset=lerobot/tokyo_u_lsmo) (lerobot #5289),
+cameras with no stats in [yaak-ai/L2D](https://reliarobotics.com/audit/?dataset=yaak-ai/L2D), an
+integer feature in
+[zhiyundeng/AirLock-WACV2026](https://reliarobotics.com/audit/?dataset=zhiyundeng/AirLock-WACV2026)
+(lerobot #5852), and a clean one,
+[lerobot/svla_so101_pickplace](https://reliarobotics.com/audit/?dataset=lerobot/svla_so101_pickplace).
+
+Not checked: the videos and episodes themselves, beyond the five cameras above; whether any policy
+was trained on these stats or did worse for it; datasets without the `LeRobot` tag; gated ones; and
+the 75 random datasets with no `stats.json`.
+
 ## Not shown
 Simulation only; one task per robot (two LIBERO suites; SmolVLA on both, X-VLA on one); stress axes one at a time, except one pair (light and camera shift, finding 14); one demo-quality test (finding 15); leads under about 15 points need 140-200 pairs to settle, and occlusion's hadn't at 200 (finding 16); one or two training seeds per policy, so a gap between two checkpoints is for those weights, not their recipe (finding 17); failure stages say where an
 episode stopped, not why; ALOHA labels were checked by one person, so101-sim labels only by a
