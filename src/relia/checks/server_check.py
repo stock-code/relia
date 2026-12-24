@@ -18,6 +18,10 @@ Three protocols:
 What breaks a session silently: a round trip slower than the time the robot takes to play one
 action chunk (openpi #1104: the arm stalls between chunks), NaN or Inf actions, an action shape
 that changes between calls, and a server that returns the same actions whatever it sees.
+
+A list of consecutive observations also measures the jump from each chunk to the next. One
+observation can't: replies to it all start at the same moment, so a healthy policy that moves
+"jumps" back to the start of its chunk every time.
 """
 
 from __future__ import annotations
@@ -44,6 +48,9 @@ SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
 TOKEN_ENV = "RELIA_SERVER_TOKEN"
 SPAN_FLOOR = 0.05  # a constant dimension's span: this share of the widest one
 STATS_MARGIN = 0.25  # how far past the training range, as a share of its span, still passes
+STEP_FLOOR = 0.05  # chunk jumps: a joint's step counts as at least this share of the widest one's
+REST_FLOOR = 0.002  # ... and this share of the joint's own largest action (an arm holding still)
+ONE_OBS = "it needs a list of consecutive observations, one per chunk"
 INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 
@@ -115,9 +122,13 @@ def _has_numbers(v) -> bool:
     return isinstance(v, np.ndarray) and v.size > 0
 
 
-def probes(base: dict | None, count: int, seed: int = 0) -> list[dict]:
+def probes(base: dict | list | None, count: int, seed: int = 0) -> list[dict]:
     """count observations: base (or a small synthetic one) with every numeric array nudged
-    differently, so each probe is a distinct input. Deterministic for a seed."""
+    differently, so each probe is a distinct input. Deterministic for a seed. A list goes out in
+    its order and unchanged, after the warm-up calls, which get its first observation."""
+    if isinstance(base, list):
+        real = [_to_arrays(o) for o in base]
+        return [real[0]] * (count - len(real)) + real
     rng = np.random.default_rng(seed)
     obs = _to_arrays(base if base is not None else SYNTHETIC)
     return [_perturb(obs, rng) for _ in range(count)]
@@ -599,7 +610,7 @@ def run(
     url: str,
     n: int = 10,
     warmup: int = 2,
-    obs: dict | None = None,
+    obs: dict | list | None = None,
     timeout: float = 10.0,
     deadline_ms: float | None = None,
     sensitivity: bool = True,
@@ -609,12 +620,17 @@ def run(
     wait: float = 0.0,
     fps: float | None = None,
     chunk_size: int | None = None,
+    max_jump: float | None = None,
 ) -> dict:
     """Probe the server: warmup calls not timed, then n timed calls with distinct inputs. With
     WAIT, a server that is not up yet gets that many seconds to start (never timed). FPS with
     no DEADLINE_MS: the deadline is the reply's chunk horizon / fps (NoHorizon if it has none).
+    A list OBS holds consecutive observations: one timed call each (N is not used), and the jumps
+    between their chunks are measured; more than MAX_JUMP times the usual step fails.
     Raises ServerError when it can't be probed; otherwise returns the report (verdict ok or
     failed, with problems)."""
+    if isinstance(obs, list):
+        n = len(obs)
     t = transport or (connect_when_up(url, timeout, wait) if wait > 0 else connect(url, timeout))
     try:
         sent = probes(obs, warmup + n)
@@ -630,6 +646,7 @@ def run(
         t.close()
     lat = percentiles(times)
     shapes = sorted({a.shape for a in outs})
+    played = chunk_size
     chunk_from = "given" if chunk_size is not None else None
     if fps is not None and deadline_ms is None and len(shapes) == 1:
         chunk_size, chunk_from = horizon(shapes[0]), "server reply"
@@ -649,6 +666,8 @@ def run(
         )
     distinct = len({(a.shape, a.tobytes()) for a in outs})
     varied = _has_numbers(sent[0]) and n >= 2
+    if isinstance(obs, list):  # the same observation throughout: the same actions are right
+        varied = varied and any(o != obs[0] for o in obs)
     if sensitivity and varied and distinct == 1:
         problems.append(
             f"the same actions came back for all {n} different observations: the policy is not "
@@ -660,6 +679,23 @@ def run(
     held = action_bounds(outs, bounds, margin, synthetic=obs is None) if bounds else None
     if held:
         problems.extend(held.pop("problems"))
+    if isinstance(obs, list):
+        names = bounds["names"] if bounds else None
+        jumps = {**chunk_jumps(outs, played, names), "limit": max_jump}
+    else:
+        jumps = {"checked": False, "reason": ONE_OBS, "limit": max_jump}
+    if max_jump is not None:
+        if jumps["checked"]:
+            w = jumps["worst"]
+            if w["ratio"] > max_jump:
+                problems.append(
+                    f"the actions jump between chunks: {w['name']} moves {w['jump_max']:.3g} from "
+                    f"chunk {w['boundary']} to chunk {w['boundary'] + 1}, {w['ratio']:.1f}x its "
+                    f"usual step inside a chunk ({w['usual_step']:.3g}); the limit is "
+                    f"{max_jump:g}x"
+                )
+        elif not problems:  # a limit nothing was held to must not read as a pass
+            raise ServerError(f"--max-boundary-jump could not be checked: {jumps['reason']}")
     return {
         "url": url, "transport": t.name, "server_metadata": _scrub(_plain(t.metadata)),
         "calls": n, "warmup": warmup, "latency_ms": lat, "deadline_ms": deadline_ms,
@@ -667,8 +703,68 @@ def run(
         "action_shape": list(shapes[0]) if len(shapes) == 1 else None,
         "distinct_outputs": distinct, "sensitivity_checked": bool(sensitivity and varied),
         "synthetic_probe": obs is None, "verdict": "failed" if problems else "ok",
-        "problems": problems, **({"action_bounds": held} if held else {}),
+        "problems": problems, "chunk_jumps": jumps,
+        **({"action_bounds": held} if held else {}),
     }  # fmt: skip
+
+
+def chunk_jumps(outs: list, played: int | None = None, names: list | None = None) -> dict:
+    """How far each action dimension moves from the last action played of one chunk to the first
+    of the next, against its usual step inside a chunk. OUTS are replies to consecutive
+    observations, PLAYED actions apart (default: the whole chunk). The usual step is the p95
+    one, or STEP_FLOOR of the widest dimension's or REST_FLOOR of the dimension's own
+    largest action if that is larger, so a joint that holds still doesn't fail on noise. `worst`
+    is the dimension with the largest ratio. Nothing to measure: checked False, with a reason."""
+
+    def skip(why: str) -> dict:
+        return {"checked": False, "reason": why}
+
+    if len(outs) < 2:
+        return skip("it needs at least two chunks")
+    if len({a.shape for a in outs}) > 1:
+        return skip("the action shape changes between calls")
+    shape = outs[0].shape
+    if len(shape) == 3 and shape[0] == 1:
+        shape = shape[1:]
+    if len(shape) == 1:
+        return skip("the server sends one action per call, not a chunk")
+    if len(shape) != 2:
+        return skip(f"actions of shape {list(shape)} are not one chunk")
+    m = min(shape[0], played or shape[0])
+    if m < 2:
+        return skip("the robot plays one action per call, not a chunk")
+    a = np.stack([x.reshape(shape)[:m] for x in outs])
+    if not np.all(np.isfinite(a)):
+        return skip("the actions have NaN or Inf")
+    dims = shape[1]
+    steps = np.abs(np.diff(a, axis=1)).reshape(-1, dims)
+    med, p95 = np.percentile(steps, 50, axis=0), np.percentile(steps, 95, axis=0)
+    usual = np.maximum(p95, STEP_FLOOR * p95.max())
+    usual = np.maximum(np.maximum(usual, REST_FLOOR * np.abs(a).max(axis=(0, 1))), 1e-6)
+    jumps = np.abs(a[1:, 0] - a[:-1, -1])
+    ratios = jumps.max(axis=0) / usual
+    named = names is not None and len(names) == dims
+    per = [
+        {"index": i, "name": str(names[i]) if named else f"dimension {i}",
+         "step_median": float(med[i]), "step_p95": float(p95[i]),
+         "usual_step": float(usual[i]),
+         "jump_max": float(jumps[:, i].max()), "ratio": round(float(ratios[i]), 2),
+         "boundary": int(np.argmax(jumps[:, i])) + 1}
+        for i in range(dims)
+    ]  # fmt: skip
+    return {"checked": True, "boundaries": len(outs) - 1, "played": int(m),
+            "worst": per[int(np.argmax(ratios))], "per_dimension": per}  # fmt: skip
+
+
+def jumps_text(j: dict) -> str:
+    """The chunk-boundary line of the report (plain and Markdown say the same)."""
+    w = j["worst"]
+    limit = "no limit set" if j["limit"] is None else f"the limit is {j['limit']:g}x"
+    return (
+        f"largest jump {w['ratio']:.1f}x the usual step, on {w['name']}: {w['jump_max']:.3g} from "
+        f"chunk {w['boundary']} to chunk {w['boundary'] + 1}, against {w['usual_step']:.3g} inside "
+        f"a chunk; {j['boundaries']} boundaries, {j['played']} actions played per chunk; {limit}"
+    )
 
 
 def horizon(shape: tuple) -> int:
@@ -823,7 +919,11 @@ def settings(url, n, warmup, fps, chunk_size, deadline_ms, timeout, obs_path, pr
         raise ValueError(
             f"--{prefix}obs {obs_path}: could not read a JSON observation: {exc}"
         ) from None
-    if not isinstance(obs, dict):
+    if isinstance(obs, list):
+        if len(obs) < 2 or not all(isinstance(o, dict) for o in obs):
+            raise ValueError(f"--{prefix}obs {obs_path}: a list must hold at least 2 observations, "
+                             "each a JSON object")  # fmt: skip
+    elif not isinstance(obs, dict):
         raise ValueError(f"--{prefix}obs {obs_path}: the observation must be a JSON object")
     return deadline, obs
 
@@ -897,6 +997,11 @@ def lines(rep: dict, prefix: str = "") -> list[str]:
                 f"{ab['range_from']} plus {ab['margin']:g} of each span; "
                 + (f"{n_out} outside" if n_out else "all inside")
             )
+    jumps = rep.get("chunk_jumps")
+    if jumps and jumps["checked"]:
+        out.append("chunk boundaries: " + jumps_text(jumps))
+    elif jumps and not rep["synthetic_probe"]:
+        out.append(f"chunk boundaries: not checked, {jumps['reason']}")
     out.append("Verdict: OK" if rep["verdict"] == "ok" else "Verdict: FAILED")
     out.extend(f"- {p}" for p in rep["problems"])
     return out

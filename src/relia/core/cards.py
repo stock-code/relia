@@ -145,6 +145,15 @@ def server_card(r: dict, code: int) -> str:
                    f"{ab['margin']:g} of each span: " + (f"{n_out} outside" if n_out
                                                           else "all inside"))  # fmt: skip
         rows.append(("Action range", rng))
+    jumps = r.get("chunk_jumps")
+    if jumps and jumps["checked"]:
+        w = jumps["worst"]
+        rows.append(("Chunk boundaries",
+                     f"largest jump {w['ratio']:.1f}x the usual step, on {w['name']} "
+                     f"({w['jump_max']:.3g} against {w['usual_step']:.3g} inside a chunk; "
+                     f"{jumps['boundaries']} boundaries; "
+                     + ("no limit set" if jumps["limit"] is None
+                        else f"limit {jumps['limit']:g}x") + ")"))  # fmt: skip
     out = [f"### relia check-server: {'PASS' if code == 0 else 'FAIL'}", "", *_table(rows)]
     if r["problems"]:
         out += ["", *(f"- {cell(p)}" for p in r["problems"])]
@@ -155,6 +164,8 @@ def server_card(r: dict, code: int) -> str:
         missing.append("the real observation size (a small synthetic probe was sent)")
     if not ab:
         missing.append("action range (--stats)")
+    if jumps and not jumps["checked"]:
+        missing.append(f"jumps at chunk boundaries ({jumps['reason']})")
     if missing:
         out += ["", "Not checked: " + "; ".join(missing) + "."]
     return "\n".join(out)
