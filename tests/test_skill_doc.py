@@ -43,3 +43,10 @@ def test_the_skill_covers_recent_options():
     for text in ("vla-evaluation-harness", "--benchmark", "--calibration auto",
                  "--capture wrist=", "q01", "single-frame"):  # fmt: skip
         assert text in SKILL, text
+
+
+def test_the_skill_covers_transfer_and_what_it_has_not_been_tried_on():
+    row = next(x for x in SKILL.splitlines() if x.startswith("| Sim results and real-robot"))
+    for text in ("--sim", "--real", "--pair", "--metric score", "--markdown", "--json",
+                 "not yet tried on real-robot results"):  # fmt: skip
+        assert text in row, text

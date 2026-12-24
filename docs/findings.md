@@ -59,6 +59,9 @@ though that policy samples its actions. `relia verify` repeats this check on any
 `lerobot/smolvla_libero` on all 10 `libero_object` tasks (then `libero_spatial`), run by `lerobot-eval` itself (lerobot
 main @ 7910c20) and judged with `relia import`. Only `--policy.n_action_steps` differs, on the
 same seeds and init states; this reproduces lerobot #4614 on the whole suite.
+The checkpoint shipped 50 steps when this was measured. Its publisher changed that to 10 on 30 Nov
+2026 ([Hub commit 1611e7b](https://huggingface.co/lerobot/smolvla_libero/commit/1611e7bf8e0769ca05e39c7604fdee32a96dd82d)),
+so the default today is the better setting here; "the shipped 50 steps" below means before that.
 - Default 360 px: 10 steps 720/800 (90.0%), the shipped 50 steps 565/800 (70.6%); paired +19
   points (+14 to +25). 180 episodes succeeded only at 10 steps, 25 only at 50. The gate fails it.
 - Not even across tasks: with the correction for ten tasks, three are clearly hurt (0, 3, 5;
