@@ -403,8 +403,8 @@ def use_snapshot(args) -> None:
     named = getattr(args, "captures", None) or []
     snap = json.loads((d / SNAPSHOT).read_text())
     cams = snap.get("cameras") or {}
-    # a render saved with --sim-ref is compared as one, whether or not the flag is given again
-    args.sim_ref = getattr(args, "sim_ref", False) or bool(snap.get("sim_ref"))
+    if snap.get("sim_ref") and not args.ref_image:
+        args.sim_ref = True  # the snapshot's frame is a render: compared as one, flag or no flag
     if getattr(args, "server", None) and snap.get("server"):
         args.server_ref = snap["server"]
         overridden = any(getattr(args, f, None) is not None

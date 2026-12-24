@@ -42,6 +42,11 @@ EVEN = 0.5  # how far faint edges are raised to strong ones (0 is fully): in sha
 # mean. Fixed cameras in public simulated datasets gave 0.75 or more; wrist cameras that start
 # anywhere, and sets that move the camera or the furniture per episode, mostly less.
 AGREE_MIN = 0.75
+# Once lined up, each side third and each quarter must match by itself: what is left of a partly
+# covered view still lines up. In the 65 views above, plain, dimmed or moved, the weakest part
+# scored 0.19 or more; with a third covered it is near 0, and 188 of 195 such views failed. The
+# other 7 hid a stretch of table where the render shows next to nothing: that can't be seen.
+PART_MIN = 0.15
 # Moving the picture past a warning limit must cost at least this share of the match, or the scene
 # can't tell the two poses apart (one table edge looks the same all along it).
 DISTINCT = 0.03
@@ -62,6 +67,7 @@ class Alignment:
     rim: bool  # the best fit lies on the edge of the search
     blank: str | None = None  # "live" or "reference": that picture is black or flat
     greys: tuple[float, float] = (0.0, 0.0)  # that picture's mean and spread, 0-255
+    weakest: float = 1.0  # the match in the worst third or quarter of the picture
     agree: float = 1.0  # how far several renders show one view; under AGREE_MIN nothing is searched
 
     @property
@@ -97,11 +103,14 @@ def structure(img: np.ndarray, grid: tuple[int, int]) -> np.ndarray:
     return _box(np.minimum(m / around, 3.0), 1)
 
 
-def _turned(a: np.ndarray, degrees: float, scale: float) -> tuple[np.ndarray, np.ndarray]:
-    """a turned counter-clockwise and magnified about its centre, and where it has cells."""
+def _turned(
+    a: np.ndarray, degrees: float, scale: float, dy: float = 0.0, dx: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """a turned counter-clockwise and magnified about its centre, then moved by (dy, dx) cells,
+    and where it has cells."""
     h, w = a.shape
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
-    u, v = (xx - (w - 1) / 2) / scale, (yy - (h - 1) / 2) / scale
+    u, v = (xx - (w - 1) / 2 - dx) / scale, (yy - (h - 1) / 2 - dy) / scale
     c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
     sx, sy = (w - 1) / 2 + c * u - s * v, (h - 1) / 2 + s * u + c * v
     inside = (sx >= 0) & (sx <= w - 1) & (sy >= 0) & (sy <= h - 1)
@@ -118,6 +127,7 @@ class _Matcher:
     over the cells both pictures cover (masked normalized correlation, by FFT)."""
 
     def __init__(self, live: np.ndarray) -> None:
+        self.map = live
         h, w = self.shape = live.shape
         self.pad = (2 * h, 2 * w)
         live = live - live.mean()
@@ -178,6 +188,24 @@ def _distinct(m: _Matcher, ref: np.ndarray, fit: tuple) -> float:
     return 1 - max(rivals) / match if match > 0 else 0.0
 
 
+def _weakest(live: np.ndarray, ref: np.ndarray, fit: tuple) -> float:
+    """The lowest match of any side third or quarter of the picture, with the render laid over it;
+    parts where the render shows little are left out, as nothing could be missed there."""
+    _, degrees, scale, dy, dx = fit
+    h, w = live.shape
+    ref, cells = _turned(ref, degrees, scale, dy * h, dx * w)
+    y, x, spread = h // 3, w // 3, ref[cells > 0].std()
+    parts = [np.s_[:, :x], np.s_[:, w - x :], np.s_[:y], np.s_[h - y :]]
+    parts += [np.s_[a, b] for a in (np.s_[: h // 2], np.s_[h // 2 :])
+              for b in (np.s_[: w // 2], np.s_[w // 2 :])]  # fmt: skip
+    found = [1.0]
+    for part in parts:
+        both = cells[part] > 0
+        if both.mean() > 0.5 and ref[part][both].std() > 0.6 * spread:
+            found.append(_r(live[part][both], ref[part][both]))
+    return min(found)
+
+
 def agreement(maps: list[np.ndarray]) -> float:
     """The median correlation of each map with the mean of the others; 1 for a single one."""
     if len(maps) < 2:
@@ -190,11 +218,17 @@ def align(live: np.ndarray, refs: list[np.ndarray]) -> Alignment:
     """Where the live picture lies against the simulator's renders (one, or the first frames of
     several episodes, whose edges are averaged: what stays put adds up, what moves fades). The two
     may differ in size: both are read on one grid."""
-    for name, img in (("reference", refs[0]), ("live", live)):
+
+    def empty(img: np.ndarray) -> bool:
         g = _gray(img)
-        if g.mean() < BLANK_MEAN or g.std() < BLANK_STD:
-            greys = (float(g.mean()), float(g.std()))
-            return Alignment(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, False, name, greys)
+        return bool(g.mean() < BLANK_MEAN or g.std() < BLANK_STD)
+
+    shown = [r for r in refs if not empty(r)]  # some episodes open on a frame not yet rendered
+    if not shown or empty(live):
+        name, g = ("live", _gray(live)) if shown else ("reference", _gray(refs[0]))
+        greys = (float(g.mean()), float(g.std()))
+        return Alignment(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, False, name, greys)
+    refs = shown
 
     (h, w), (lh, lw) = refs[0].shape[:2], live.shape[:2]
 
@@ -228,7 +262,7 @@ def align(live: np.ndarray, refs: list[np.ndarray]) -> Alignment:
     rim = (abs(degrees) >= TILTS[-1] or not ZOOMS[0] < scale < ZOOMS[-1]
            or max(abs(dx), abs(dy)) >= REACH - 0.02)  # fmt: skip
     return Alignment(dx, dy, degrees, scale, match, _distinct(m, ref, fit), bool(rim),
-                     agree=agree)  # fmt: skip
+                     weakest=_weakest(m.map, ref, fit), agree=agree)  # fmt: skip
 
 
 def check_alignment(a: Alignment) -> list[Warning_]:
@@ -273,6 +307,13 @@ def check_alignment(a: Alignment) -> list[Warning_]:
             "tilt or zoom is given. Check that this is the right camera, that the arm is posed as "
             "in the render (a wrist camera sees what the arm points at), and that the simulated "
             "scene has the bench's mat, fixtures and objects where they really are."
+        ))]  # fmt: skip
+    if a.weakest < PART_MIN:
+        return [Warning_("view", (
+            "the camera looks partly covered: most of the picture lines up with the render, but "
+            f"one side or corner shows something else (edge match {a.weakest:.2f} there). Check "
+            "the lens for tape, a cable or a finger, and that the part of the bench seen there is "
+            "as in the render."
         ))]  # fmt: skip
     fix = "Move the camera, or move the simulator's to match and render again"
     out = []

@@ -119,6 +119,28 @@ def test_a_covered_blank_or_noisy_camera_fails_hard():
     assert not ok and "the simulator's picture has nothing in it" in lines[1]
 
 
+@pytest.mark.parametrize("seed", [0, 1, 3])  # benches with something to see in every part
+def test_a_partly_covered_camera_fails(seed):
+    # what is left still lines up, and brightness, which the default check goes by, is not compared
+    ref = seen(render(bench(seed)))
+    for part in (np.s_[:, :110], np.s_[160:, :], np.s_[:, 210:]):
+        live = seen(photo(bench(seed), seed))
+        live[part] = np.random.default_rng(1).normal(14, 3, live[part].shape).clip(0, 255)
+        ok, lines = compare_with_sim(live, [ref])
+        assert not ok, (part, lines)
+        text = " ".join(lines)
+        assert "partly covered" in text or "can't be lined up" in text, lines
+
+
+def test_a_black_first_frame_among_good_ones_is_left_out():
+    good, live = seen(render(bench())), seen(photo(bench()))
+    black = np.zeros_like(good)
+    for refs in ([black] + [good] * 4, [good] * 4 + [black]):
+        ok, lines = compare_with_sim(live, refs)
+        assert ok, lines
+    assert "nothing in it" in compare_with_sim(live, [black, black])[1][1]
+
+
 def test_a_dim_room_is_not_called_covered():
     # the default check calls a frame under a quarter of the reference's brightness covered; a
     # render is often that much brighter than a room
@@ -225,6 +247,18 @@ def test_a_snapshot_of_a_render_remembers_what_it_is(tmp_path, capsys):
     assert "sim_ref" not in (tmp_path / "plain" / "snapshot.json").read_text()
     assert main(["guard", "--ref", plain, "--live-image", live]) == 1
     assert main(["guard", "--ref", plain, "--live-image", live, "--sim-ref"]) == 0
+
+
+def test_a_real_reference_given_by_hand_is_not_relaxed_by_a_render_snapshot(tmp_path, capsys):
+    ref, live = _files(tmp_path)
+    snap, dim = str(tmp_path / "s"), tmp_path / "dim.npy"
+    assert main(["guard", "--save-ref", snap, "--live-image", ref, "--sim-ref"]) == 0
+    np.save(dim, (np.load(live) * 0.5).astype(np.uint8))  # the light went down since `live`
+    argv = ["guard", "--ref", snap, "--ref-image", live, "--live-image", str(dim)]
+    capsys.readouterr()
+    assert main(argv) == 1
+    out = capsys.readouterr().out
+    assert "darker" in out and LABEL not in out
 
 
 def test_sim_ref_without_a_camera_view_is_bad_input(tmp_path, capsys):
