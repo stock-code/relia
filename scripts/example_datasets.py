@@ -1,5 +1,5 @@
 """Write small dataset metadata for the audit-datasets Action's self-test, offline: a clean LeRobot
-dataset, a clean OpenPI norm_stats.json, and a LeRobot dataset whose action has an idle joint
+dataset, a clean OpenPI norm_stats.json, and a LeRobot dataset whose state has an idle joint
 (std 0, lerobot #5289). Only meta/info.json and meta/stats.json: no episodes, no video.
 Usage: python scripts/example_datasets.py OUT_DIR"""
 
@@ -17,13 +17,13 @@ def _stat(std):
             "count": [1000]}  # fmt: skip
 
 
-def lerobot(folder: Path, action_std: list[float]):
+def lerobot(folder: Path, state_std: list[float]):
     info = {"codebase_version": "v3.0", "features": {
         "action": {"dtype": "float32", "shape": [6], "names": JOINTS},
         "observation.state": {"dtype": "float32", "shape": [6], "names": JOINTS},
         "observation.images.front": {"dtype": "video", "shape": [480, 640, 3]},
     }}  # fmt: skip
-    stats = {"action": _stat(action_std), "observation.state": _stat([10.0] * 6),
+    stats = {"action": _stat([10.0] * 6), "observation.state": _stat(state_std),
              "observation.images.front": _stat([[[0.2]], [[0.2]], [[0.2]]])}  # fmt: skip
     (folder / "meta").mkdir(parents=True, exist_ok=True)
     (folder / "meta" / "info.json").write_text(json.dumps(info))
