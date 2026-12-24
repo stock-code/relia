@@ -2025,6 +2025,50 @@ def _check_demo_stats_batch(roots: list[str], args, bad_input) -> int:
     return code
 
 
+def _demo_videos(root) -> dict:
+    """The video length check of the folder lerobot opened, or why there is none."""
+    from relia.checks import video_check
+
+    if root is None:
+        return video_check.not_checked("no local folder to read")
+    try:
+        return video_check.check(root)
+    except ValueError as exc:
+        return video_check.not_checked(str(exc))
+
+
+def _print_videos(d: dict) -> None:
+    head, *rest = d["text"]
+    print(head)
+    for x in rest:
+        print(f"- {x}")
+
+
+def _videos_only(args, bad_input, refusal: str | None = None) -> int:
+    """--videos-only: each episode's video length against its rows, for a local folder. REFUSAL is
+    why the demos can't be checked (a full run on a format lerobot can't open)."""
+    import json
+
+    from relia.checks import video_check
+
+    try:
+        d = video_check.check(args.root)
+    except ValueError as exc:
+        return bad_input(refusal or f"{args.root}: {exc}")
+    code = 1 if video_check.failed(d) else 0
+    if refusal and not code:
+        return bad_input(refusal)
+    if args.json:
+        print(json.dumps({"dataset": args.root, "video_check": d, "not_checked": refusal,
+                          "exit_code": code}, indent=2))  # fmt: skip
+        return code
+    _print_videos(d)
+    if refusal:
+        print("Fix the videos before converting: the converter keeps them as they are. The demos "
+              f"themselves were not checked: {refusal}")  # fmt: skip
+    return code
+
+
 def _demo_metadata(args) -> list[dict] | None:
     """Full check-demos: the --stats-only audit of the folder lerobot opened (a local folder or
     its Hub cache), or None when it has no meta/info.json and meta/stats.json to read."""
@@ -2142,8 +2186,21 @@ def cmd_check_demos(args) -> int:
             "several datasets need --stats-only (the demos themselves are checked one dataset "
             "at a time)"
         )
+    if args.videos_only:
+        if args.stats_only:
+            return bad_input("--stats-only and --videos-only are separate checks: pick one")
+        if args.compare:
+            return bad_input("--videos-only checks one dataset; drop --compare")
+        if not Path(args.root).is_dir():
+            return bad_input(f"{args.root}: --videos-only reads a local folder")
+        return _videos_only(args, bad_input)
     if args.stats_only:
         return _check_demo_stats(args, bad_input)
+    if Path(args.root).exists() and not args.compare:
+        try:
+            _refuse_old_format(args.root, args.repo_id)
+        except SystemExit as e:  # lerobot can't open it, but its videos can still be measured
+            return _videos_only(args, bad_input, why(e, args.root))
     try:
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
     except ImportError:
@@ -2162,6 +2219,7 @@ def cmd_check_demos(args) -> int:
         range_shifts,
         to_dict,
     )
+    from relia.checks.video_check import failed
 
     def checked(a):  # with --json, whatever a library prints goes to stderr, not into the JSON
         with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
@@ -2176,16 +2234,18 @@ def cmd_check_demos(args) -> int:
         if not isinstance(e, bad) and not _is_format_error(e):
             raise
         return bad_input(why(e, args.root))
-    meta = _demo_metadata(args)
-    code = 1 if r.contradictory or r.ends_moving >= 0.5 or meta else 0
+    meta, videos = _demo_metadata(args), _demo_videos(getattr(args, "meta_root", None))
+    code = 1 if r.contradictory or r.ends_moving >= 0.5 or meta or failed(videos) else 0
     if not args.json:
         print(f"{r.n} demos, camera {key.split('.')[-1]}. {r.sentence}")
         print(joint_table(r))
         _print_metadata(meta)
+        _print_videos(videos)
     if not args.compare:
         if args.json:
             print(json.dumps({"dataset": args.root, "camera": key, **to_dict(r),
-                              "metadata_findings": meta, "exit_code": code}, indent=2))  # fmt: skip
+                              "metadata_findings": meta, "video_check": videos,
+                              "exit_code": code}, indent=2))  # fmt: skip
         return code
     other = argparse.Namespace(
         root=args.compare, repo_id=args.compare_repo_id, camera=args.compare_camera or args.camera
@@ -2199,11 +2259,13 @@ def cmd_check_demos(args) -> int:
         return bad_input(
             "--compare " + why(e, args.compare).replace("--camera", "--compare-camera")
         )
-    meta_b = _demo_metadata(other)
-    code = 1 if code or meta_b else 0
+    meta_b, videos_b = _demo_metadata(other), _demo_videos(getattr(other, "meta_root", None))
+    code = 1 if code or meta_b or failed(videos_b) else 0
     if args.json:
-        a = {"dataset": args.root, "camera": key, **to_dict(r), "metadata_findings": meta}
-        b = {"dataset": args.compare, "camera": key_b, **to_dict(rb), "metadata_findings": meta_b}
+        a = {"dataset": args.root, "camera": key, **to_dict(r), "metadata_findings": meta,
+             "video_check": videos}  # fmt: skip
+        b = {"dataset": args.compare, "camera": key_b, **to_dict(rb), "metadata_findings": meta_b,
+             "video_check": videos_b}  # fmt: skip
         print(
             json.dumps(
                 {"a": a, "b": b, "changes": rows, "range_shifts": range_shifts(r, rb)}, indent=2
@@ -2214,6 +2276,7 @@ def cmd_check_demos(args) -> int:
         sentence_b = rb.sentence.replace(" " + EPISODES_NOTE, "") if said else rb.sentence
         print(f"{args.compare}: {rb.n} demos, camera {key_b.split('.')[-1]}. {sentence_b}")
         _print_metadata(meta_b)
+        _print_videos(videos_b)
         print(compare(r, rb, (args.root, args.compare)))
     return code
 
@@ -2225,6 +2288,7 @@ def _check_all_cameras(args, LeRobotDataset, bad_input, why, bad) -> int:
     import json
 
     from relia.checks.demos import EPISODES_NOTE, joint_table, to_dict
+    from relia.checks.video_check import failed
 
     if args.compare:
         return bad_input("--camera all checks one dataset; --compare takes one camera")
@@ -2235,19 +2299,21 @@ def _check_all_cameras(args, LeRobotDataset, bad_input, why, bad) -> int:
         if not isinstance(e, bad) and not _is_format_error(e):
             raise
         return bad_input(why(e, args.root))
-    meta = _demo_metadata(args)
+    meta, videos = _demo_metadata(args), _demo_videos(getattr(args, "meta_root", None))
     flagged = [k for k, r in results if r.contradictory or r.ends_moving >= 0.5]
-    code = 1 if flagged or meta else 0
+    code = 1 if flagged or meta or failed(videos) else 0
     if args.json:
         cams = [{"camera": k, **to_dict(r)} for k, r in results]
         print(json.dumps({"dataset": args.root, "cameras": cams, "flagged_cameras": flagged,
-                          "metadata_findings": meta, "exit_code": code}, indent=2))  # fmt: skip
+                          "metadata_findings": meta, "video_check": videos,
+                          "exit_code": code}, indent=2))  # fmt: skip
         return code
     for i, (k, r) in enumerate(results):
         sentence = r.sentence.replace(" " + EPISODES_NOTE, "") if i else r.sentence
         print(f"{r.n} demos, camera {k.split('.')[-1]}. {sentence}")
         print(joint_table(r))  # each camera finds its own look-alikes
     _print_metadata(meta)
+    _print_videos(videos)
     return code
 
 
@@ -2987,6 +3053,12 @@ def main(argv: list[str] | None = None) -> int:
         help="only the normalization stats: near-zero std, features without stats, broken "
         "stats (no lerobot or torch needed). Also reads an OpenPI norm_stats.json and an "
         "Isaac-GR00T meta/stats.json + meta/modality.json",
+    )
+    cd.add_argument(
+        "--videos-only",
+        action="store_true",
+        help="only the video lengths of a local folder, LeRobot v2.1 or v3.0: finds episodes "
+        "whose video is longer or shorter than their rows (needs ffprobe or OpenCV; no lerobot)",
     )
     cd.add_argument(
         "--json", action="store_true", help="print the check as JSON (episode indices included)"

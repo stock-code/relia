@@ -40,6 +40,13 @@ def _metadata(found) -> list[str]:
     return ["", "Metadata:", *(f"- {cell(f['text'])}" for f in found)]
 
 
+def _videos(d: dict | None) -> list[str]:
+    if d is None:
+        return []
+    head, *rest = d["text"]
+    return ["", cell(head), *([""] if rest else []), *(f"- {cell(x)}" for x in rest)]
+
+
 def _one_camera(d: dict) -> list[str]:
     rows = [("Demos", d["n"]), ("Camera", d["camera"].split(".")[-1]),
             ("Ends still moving", _pct(d["moving"], d["n"], d["moving_interval"]))]  # fmt: skip
@@ -72,22 +79,28 @@ def demos_card(d: dict, code: int) -> str:
         out += ["", *(f"- {cell(f['text'])}" for f in d["findings"])] if d["findings"] else []
         out += ["", "Not checked: the demos themselves (run without --stats-only)."]
         return "\n".join(out)
+    if "video_check" in d and "sentence" not in d and "cameras" not in d:  # --videos-only
+        out = [f"### relia check-demos: {verdict} (video lengths only)", "",
+               *_table([("Dataset", d["dataset"])]), *_videos(d["video_check"])]  # fmt: skip
+        why = d.get("not_checked") or "run without --videos-only"
+        return "\n".join([*out, "", f"Not checked: the demos themselves ({cell(why)})."])
     if "cameras" in d:  # --camera all
         out = [f"### relia check-demos: {verdict}", "", *_table([("Dataset", d["dataset"])])]
         for cam in d["cameras"]:
             out += ["", f"#### Camera {cell(cam['camera'].split('.')[-1])}", "",
                     *_one_camera(cam)]  # fmt: skip
-        return "\n".join([*out, *_metadata(d["metadata_findings"])])
+        return "\n".join([*out, *_metadata(d["metadata_findings"]), *_videos(d.get("video_check"))])
     if "a" in d:  # --compare
         out = [f"### relia check-demos: {verdict}"]
         for side in (d["a"], d["b"]):
             out += ["", f"#### {cell(side['dataset'])}", "", *_one_camera(side),
-                    *_metadata(side["metadata_findings"])]  # fmt: skip
+                    *_metadata(side["metadata_findings"]),
+                    *_videos(side.get("video_check"))]  # fmt: skip
         return "\n".join(out)
     body = _one_camera(d)  # its table, with the dataset as the first row
     body.insert(2, f"| Dataset | {cell(d['dataset'])} |")
     out = [f"### relia check-demos: {verdict}", "", *body]
-    return "\n".join([*out, *_metadata(d["metadata_findings"])])
+    return "\n".join([*out, *_metadata(d["metadata_findings"]), *_videos(d.get("video_check"))])
 
 
 def eval_card(d: dict, code: int, env: str | None = None) -> str:
