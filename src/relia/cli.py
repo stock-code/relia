@@ -815,6 +815,14 @@ def cmd_guard(args) -> int:
             return bad(f"--min-fps {args.min_fps:g}: give the frames per second the policy needs")
         if args.capture is None and not args.captures:
             return bad("--min-fps measures a live camera: add --capture INDEX (or NAME=SOURCE)")
+    if args.sim_ref and not (args.live_image or caps):
+        return bad(
+            "--sim-ref keeps a simulator's render as the reference: add it, --live-image FILE "
+            "(or --capture NAME=FILE per camera)"
+            if args.save_ref
+            else "--sim-ref changes how a camera view is compared: add the live frame "
+            "(--live-image FILE or --capture INDEX) and the render (--ref-image or --ref)"
+        )
     if args.captures and not (args.save_ref or args.ref):
         return bad("named cameras (--capture NAME=SOURCE) compare with a snapshot: add --ref DIR")
     if args.save_ref:
@@ -849,6 +857,9 @@ def cmd_guard(args) -> int:
             keys = f", action keys {', '.join(srv['action_keys'])}" if srv["action_keys"] else ""
             print(f"  server  {srv['protocol']}, actions {srv['action_shape']}{keys}, "
                   f"p95 {srv['p95_ms']:.1f} ms")  # fmt: skip
+        if args.sim_ref:  # the renders were files: each session's frame comes from the camera
+            args.captures = [(n, "INDEX") for n, _ in args.captures]
+            args.capture = "INDEX"
         live = (
             [x for n, src in args.captures for x in ("--capture", f"{n}={src}")]
             + ([] if "frame_shape" not in meta
@@ -2355,6 +2366,8 @@ def _check_view(args) -> int:
     ds = _open_dataset(LeRobotDataset, args)
     key = _camera_key(ds, args.camera)
     ref, frames = _reference_view(ds, key, args.episodes)
+    if args.sim_ref:
+        return _check_sim_view(args, key.split(".")[-1], frames)
     if args.capture is not None:
         live = _grab_frame_or_exit(str(args.capture), (ref.shape[1], ref.shape[0]))
     else:
@@ -2363,6 +2376,27 @@ def _check_view(args) -> int:
         live = read_frame(args.image)
     _, warnings = _measure_view(key.split(".")[-1], live, ref, frames)
     return 1 if warnings else 0
+
+
+def _check_sim_view(args, cam: str, frames) -> int:
+    """check-view --sim-ref: the dataset was recorded in a simulator, so only structure counts."""
+    from relia.checks.guard import _frozen, _grab
+    from relia.checks.sim_view import compare_with_sim
+
+    h, w = frames[0].shape[:2]
+    source = str(args.capture) if args.capture is not None else args.image
+    if args.capture is None:
+        from relia.checks.camera import read_frame
+
+        live, stream = read_frame(source), None
+    else:
+        live, stream = _grab(source, (w, h))
+    ok, lines = compare_with_sim(live, frames)
+    print(f"{cam} vs the first frame of {len(frames)} simulated episodes:")
+    print("\n".join(lines))
+    if frozen := _frozen(stream):
+        print(frozen)
+    return 0 if ok and not frozen else 1
 
 
 def _side_bounds(args) -> dict[str, dict] | None:
@@ -3156,6 +3190,12 @@ def main(argv: list[str] | None = None) -> int:
         "--capture", help="OpenCV camera index, device path or video file to grab a live frame from"
     )
     cv.add_argument("--episodes", type=int, default=20, help="training episodes to compare with")
+    cv.add_argument(
+        "--sim-ref",
+        action="store_true",
+        help="the dataset was recorded in a simulator: compare only where things are (shift, "
+        "tilt, zoom), not brightness, colour or texture",
+    )
     cv.set_defaults(fn=cmd_check_view)
 
     rs = sub.add_parser(
@@ -3281,6 +3321,12 @@ def main(argv: list[str] | None = None) -> int:
     gd.add_argument("--tolerance", type=float, default=5.0, help="--calibration: degrees")
     gd.add_argument("--ref-image", help="reference frame (.png/.jpg via OpenCV or Pillow, or .npy)")
     gd.add_argument("--live-image", help="a live frame saved now, same size as the reference")
+    gd.add_argument(
+        "--sim-ref",
+        action="store_true",
+        help="the reference is a simulator's render: compare only where things are (shift, tilt, "
+        "zoom), not brightness, colour or texture; a snapshot saved with it remembers it",
+    )
     gd.add_argument(
         "--capture",
         action="append",

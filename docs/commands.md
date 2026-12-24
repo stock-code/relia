@@ -133,6 +133,9 @@ relia check-calibration <calibration.json> --against <recorded.json>  # any arm:
 relia check-view <training dataset> --camera front --capture 0   # camera or light moved since training?
 relia guard --calibration <calibration.json> --calibration-ref <recorded.json> --ref-image ref.png --capture 0 \
   -- lerobot-record <your flags>   # all checks first; your command starts only if they pass (exit 1 if not)
+relia guard --ref-image render.png --sim-ref --capture 0 -- <your command>   # a policy trained in simulation: does the real camera sit where the simulator's does? Only where things are is compared (3% shift, 3° tilt, 5% zoom), from edges; brightness, colour and texture are not, and the report says so (plain, `mode` in --json, --markdown). A covered, blank or frozen camera still fails, and so does a view that can't be lined up with the render or a scene too plain to tell. Pose the arm as in the render, and render at the camera's shape
+relia guard --save-ref setup --live-image render.png --sim-ref   # keep the render as the baseline; `--ref setup --capture 0` then compares it as a render without the flag
+relia check-view <dataset recorded in simulation> --camera front --capture 0 --sim-ref   # the same against the first frames of a simulated dataset, when they all show one view; if the simulator moves the camera or the scene between episodes it says so and fails: use one render instead
 relia guard --save-ref setup --calibration <calibration.json> --capture 0   # after recording: keep both as the baseline
 relia guard --ref setup --calibration <calibration.json> --capture 0 -- <your command>   # each session: compare with it
 relia guard --save-ref setup --capture front=0 --capture wrist=1   # several cameras: name each; --ref then checks every one (view (front), view (wrist))

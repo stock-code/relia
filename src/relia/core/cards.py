@@ -191,6 +191,7 @@ def guard_card(d: dict, code: int) -> str:
     out = [f"### relia guard: {title}", ""]
     for c in d["checks"]:
         out.append(f"- [{'x' if c['ok'] else ' '}] **{cell(c['check'])}**"
+                   + (f" ({cell(c['mode'])})" if c.get("mode") else "")
                    + ("" if c["ok"] else " (failed)"))  # fmt: skip
         if c["lines"]:  # a fenced block keeps the aligned columns some checks print
             body = [line.replace("```", "'''") for line in c["lines"]]
