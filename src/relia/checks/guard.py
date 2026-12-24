@@ -41,8 +41,7 @@ def run_checks(args) -> list[dict]:
                 live, stream = _grab(str(args.capture), (ref.shape[1], ref.shape[0]))
         except OSError as exc:
             raise ValueError(f"can't read a frame: {exc}") from None
-        ok, lines = _compare(ref, live)
-        out.append({"check": "view", "ok": ok, "lines": lines})
+        out.append(_view_entry("view", ref, live, args))
         if args.capture is not None:
             out.extend(_stream_check(None, str(args.capture), stream, min_fps))
     for name, ref_path, source in getattr(args, "view_refs", None) or []:
@@ -51,8 +50,7 @@ def run_checks(args) -> list[dict]:
             live, stream = _grab(source, (ref.shape[1], ref.shape[0]))
         except OSError as exc:
             raise ValueError(f"camera {name}: can't read a frame: {exc}") from None
-        ok, lines = _compare(ref, live)
-        out.append({"check": f"view ({name})", "ok": ok, "lines": lines})
+        out.append(_view_entry(f"view ({name})", ref, live, args))
         out.extend(_stream_check(name, source, stream, min_fps))
     if args.policy:
         buf = io.StringIO()
@@ -156,6 +154,18 @@ def server_diff(saved: dict, now: dict) -> list[dict]:
     elif a != b:
         out.append({"field": "server_metadata", "saved": a, "now": b, "blocking": False})
     return out
+
+
+def _view_entry(check: str, ref, live, args) -> dict:
+    """One camera's view check; with --sim-ref the reference is a simulator's render, and the
+    entry's `mode` says that only structure was compared."""
+    if not getattr(args, "sim_ref", False):
+        ok, lines = _compare(ref, live)
+        return {"check": check, "ok": ok, "lines": lines}
+    from relia.checks.sim_view import LABEL, compare_with_sim
+
+    ok, lines = compare_with_sim(live, [ref])
+    return {"check": check, "ok": ok, "mode": LABEL, "lines": lines}
 
 
 def _compare(ref, live) -> tuple[bool, list[str]]:
@@ -349,6 +359,8 @@ def save_snapshot(args) -> dict:
         old.unlink()
     files = []
     meta = {"created_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if getattr(args, "sim_ref", False):
+        meta["sim_ref"] = True
     if args.calibration:
         shutil.copyfile(args.calibration, out / "calibration.json")
         files.append("calibration.json")
@@ -391,6 +403,8 @@ def use_snapshot(args) -> None:
     named = getattr(args, "captures", None) or []
     snap = json.loads((d / SNAPSHOT).read_text())
     cams = snap.get("cameras") or {}
+    if snap.get("sim_ref") and not args.ref_image:
+        args.sim_ref = True  # the snapshot's frame is a render: compared as one, flag or no flag
     if getattr(args, "server", None) and snap.get("server"):
         args.server_ref = snap["server"]
         overridden = any(getattr(args, f, None) is not None
