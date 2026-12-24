@@ -126,7 +126,7 @@ def test_server_obs_is_sent(serve, capsys, tmp_path):
     [
         (["--fps", "30", "--chunk-size", "10", "--calibration", "x.json"], "--server"),
         (["--server", "ftp://x"], "URL"),
-        (["--server", "http://x", "--fps", "30"], "go together"),
+        (["--server", "http://x", "--chunk-size", "10"], "needs --fps"),
         (["--server", "http://x", "--server-n", "1"], "at least 2"),
         (["--server", "http://x", "--server-obs", "/nonexistent.json"], "--server-obs"),
         (["--server", "http://x", "--save-ref", "d", "--policy", "p"], "--save-ref"),
