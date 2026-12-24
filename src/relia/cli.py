@@ -2079,21 +2079,30 @@ def cmd_check_server(args) -> int:
         print(f"relia: {msg}", file=sys.stderr)
         return 2
 
+    n = 10 if args.n is None else args.n
     try:
         deadline, obs = server_check.settings(
-            args.url, args.n, args.warmup, args.fps, args.chunk_size, args.deadline_ms,
+            args.url, n, args.warmup, args.fps, args.chunk_size, args.deadline_ms,
             args.timeout, args.obs, wait=args.wait,
         )  # fmt: skip
         bounds = _stats_bounds(args.stats, "--stats") if args.stats else None
         if args.stats_margin < 0:
             raise ValueError("--stats-margin must be 0 or more")
+        if isinstance(obs, list) and args.n is not None:
+            raise ValueError("--n doesn't go with a list of observations: each is sent once")
+        if args.max_boundary_jump is not None:
+            if not args.max_boundary_jump > 0:
+                raise ValueError("--max-boundary-jump must be above 0")
+            if not isinstance(obs, list):
+                raise ValueError(f"--max-boundary-jump: {server_check.ONE_OBS} (--obs FILE)")
     except ValueError as exc:
         return bad(str(exc))
     try:
         rep = server_check.run(
-            args.url, n=args.n, warmup=args.warmup, obs=obs, timeout=args.timeout,
+            args.url, n=n, warmup=args.warmup, obs=obs, timeout=args.timeout,
             deadline_ms=deadline, sensitivity=not args.no_sensitivity, bounds=bounds,
             margin=args.stats_margin, wait=args.wait, fps=args.fps, chunk_size=args.chunk_size,
+            max_jump=args.max_boundary_jump,
         )  # fmt: skip
     except server_check.ServerError as exc:
         return bad(server_check.failure(args.url, exc, obs))
@@ -3000,7 +3009,7 @@ def main(argv: list[str] | None = None) -> int:
         "ws(s)://host:port (OpenPI's websocket policy server) or zmq://host:port (Isaac-GR00T's "
         "policy server); ws and zmq need the [server] extra",
     )
-    cs.add_argument("--n", type=int, default=10, help="timed calls (default 10)")
+    cs.add_argument("--n", type=int, help="timed calls (default 10)")
     cs.add_argument("--warmup", type=int, default=2, help="untimed calls first (default 2)")
     cs.add_argument(
         "--fps", type=float,
@@ -3015,7 +3024,17 @@ def main(argv: list[str] | None = None) -> int:
         "--obs",
         metavar="FILE",
         help="one real observation as JSON (lists become arrays; 0..255 integers in 3+ dims are "
-        "images); without it relia sends a small synthetic one. Each call nudges its numbers",
+        "images); without it relia sends a small synthetic one. Each call nudges its numbers. Or a "
+        "list of consecutive observations from one episode, spaced by the actions the robot plays "
+        "per chunk: each is sent once, unchanged, and the jumps between chunks are measured",
+    )
+    cs.add_argument(
+        "--max-boundary-jump",
+        type=float,
+        metavar="RATIO",
+        help="with a list in --obs: fail when an action jumps from one chunk to the next by more "
+        "than RATIO times its usual step inside a chunk (p95). No default: a trained ACT policy "
+        "that works jumped 10 times in its median episode, so compare with a checkpoint you trust",
     )
     cs.add_argument("--timeout", type=float, default=10.0, help="seconds per call (default 10)")
     cs.add_argument(

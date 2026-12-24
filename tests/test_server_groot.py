@@ -294,3 +294,17 @@ def _scalar(obj):  # msgpack_numpy's scalar layout: nd False
     if isinstance(obj, np.generic):
         return {b"nd": False, b"type": obj.dtype.str, b"data": obj.tobytes()}
     return _encode(obj)
+
+
+def test_chunk_jumps_over_zmq_name_the_joined_part(groot, capsys, tmp_path):
+    def step(obs, i):  # smooth motion; the gripper part is shifted in every other chunk
+        t = float(np.asarray(obs["state"]["t"]).ravel()[0])
+        path = 1.0 + (t + np.arange(8))[None, :, None] * 0.01
+        grip = path + 0.5 * (round(t) // 8 % 2)
+        return {"action.arm": np.repeat(path, 2, axis=-1), "action.gripper": grip}, {}
+
+    f = tmp_path / "episode.json"
+    f.write_text(json.dumps([{"state": {"t": [float(i * 8)]}} for i in range(4)]))
+    code, got = _run(capsys, groot(step), "--obs", str(f), "--max-boundary-jump", "5")
+    assert code == 1 and got["chunk_jumps"]["worst"]["index"] == 2, got
+    assert got["chunk_jumps"]["worst"]["ratio"] > 40
