@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -38,8 +39,8 @@ FIX = (
 
 def _ffprobe(path: Path, *flags: str) -> dict:
     fields = "stream=duration,nb_frames,nb_read_frames,avg_frame_rate:format=duration"
-    cmd = ["ffprobe", "-v", "error", *flags, "-select_streams", "v:0", "-show_entries", fields,
-           "-of", "json", f"file:{path}"]  # fmt: skip
+    cmd = ["ffprobe", "-v", "error", "-protocol_whitelist", "file", *flags, "-select_streams",
+           "v:0", "-show_entries", fields, "-of", "json", f"file:{path}"]  # fmt: skip
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=True).stdout
     d = json.loads(out)
     return {**d.get("format", {}), **d["streams"][0]}  # no video stream: unreadable
@@ -111,12 +112,19 @@ def _info(root: Path) -> tuple[dict, int]:
 
 
 def _path(root: Path, info: dict, **at) -> Path:
+    """A video named by the dataset's own metadata, which may come from anyone: never a path
+    outside the folder. Judged by name, since the Hub cache links its files to blobs elsewhere."""
     try:
-        return root / info["video_path"].format(**at)
+        inside = os.path.normpath(info["video_path"].format(**at))
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         raise ValueError(
             f"meta/info.json's video_path can't be used: {info.get('video_path')!r}"
         ) from None
+    if os.path.isabs(inside) or inside.split(os.sep)[0] == os.pardir:
+        raise ValueError(
+            f"meta/info.json's video_path is outside the dataset folder: {info['video_path']!r}"
+        )
+    return root / inside
 
 
 def _clips_v2(root: Path, info: dict, cams: list[str]) -> list[dict]:
@@ -248,6 +256,8 @@ def lines(d: dict) -> list[str]:
     if k:
         out = [f"Videos: {k} of {n} episodes measured have a video whose length does not match "
                f"their rows (more than {TOLERANCE} frames off)."]  # fmt: skip
+    elif not n:
+        out = [f"Videos: none of the {len(d['unreadable'])} videos could be read."]
     elif d["tool"] is None:
         out = [f"Videos: not checked ({NEEDS}). The episode table gives each of the {n} episodes "
                "the length of its rows."]  # fmt: skip
@@ -276,7 +286,7 @@ def lines(d: dict) -> list[str]:
         out.append(FIX)
     if k and d["tool"] is None:
         out.append(f"The video files were not measured, only the episode table: {NEEDS}")
-    if not k:
+    if n and not k:
         out.append("Not checked: a shift that leaves a video's length unchanged.")
     return out
 

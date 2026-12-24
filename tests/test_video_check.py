@@ -212,6 +212,32 @@ def test_metadata_it_cannot_use_is_exit_2(tmp_path, monkeypatch, capsys, broken)
     assert code == 2 and out == "" and err.startswith("relia: ")
 
 
+@pytest.mark.parametrize("path", ["/etc/hosts", "../../x.mp4", "videos/../../x.mp4"])
+def test_a_video_path_outside_the_dataset_is_never_opened(tmp_path, monkeypatch, capsys, path):
+    root = v21(tmp_path, [90], video_path=path)
+    probing(monkeypatch, lambda p: pytest.fail(f"opened {p}"))
+    code, _, err = run(capsys, root, "--videos-only")
+    assert code == 2 and "outside the dataset folder" in err
+
+
+def test_videos_linked_from_the_hub_cache_are_inside(tmp_path, monkeypatch, capsys):
+    """The Hub cache keeps a dataset's files as links to blobs beside it."""
+    root = v21(tmp_path, [90])
+    video = root / PATH.format(episode_chunk=0, video_key=TOP, episode_index=0)
+    video.rename(tmp_path / "blob")
+    video.symlink_to(tmp_path / "blob")
+    probing(monkeypatch, {(TOP, 0): 3.0})
+    assert run(capsys, root, "--videos-only")[0] == 0
+
+
+def test_no_readable_video_is_not_worded_as_a_match(tmp_path, monkeypatch, capsys):
+    root = v21(tmp_path, [90, 90])
+    probing(monkeypatch, lambda p: None)
+    code, out, _ = run(capsys, root, "--videos-only")
+    assert code == 1 and "match their rows" not in out
+    assert out.startswith("Videos: none of the 2 videos could be read")
+
+
 # ---- the full check -----------------------------------------------------------------------
 
 
