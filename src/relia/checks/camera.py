@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import sys
 
-CAMERA_EXTRA = 'pip install "relia-robotics[camera]"'
+from relia.core.install import install_hint
 
 
 def _pillow():
@@ -59,7 +59,8 @@ def read_frame(path: str):
         img = np.ascontiguousarray(bgr[..., ::-1])
     else:
         raise ValueError(
-            f"reading {path} needs OpenCV or Pillow ({CAMERA_EXTRA}), or save the frame as .npy"
+            f"reading {path} needs OpenCV or Pillow ({install_hint('camera')}), "
+            "or save the frame as .npy"
         )
     if img.ndim not in (2, 3) or img.size == 0:
         raise ValueError(f"{path} is not an image (shape {img.shape})")

@@ -41,6 +41,7 @@ import urllib.request
 import numpy as np
 
 from relia.core.cards import endpoint
+from relia.core.install import install_hint
 
 SYNTHETIC = {"state": [0.0] * 6, "prompt": "relia check-server probe"}
 # A protected server's token, read from the environment only (never argv, never printed):
@@ -51,7 +52,6 @@ STATS_MARGIN = 0.25  # how far past the training range, as a share of its span, 
 STEP_FLOOR = 0.05  # chunk jumps: a joint's step counts as at least this share of the widest one's
 REST_FLOOR = 0.002  # ... and this share of the joint's own largest action (an arm holding still)
 ONE_OBS = "it needs a list of consecutive observations, one per chunk"
-INSTALL = 'pip install "relia-robotics[server]" (websockets, msgpack and pyzmq)'
 
 
 class ServerError(Exception):
@@ -282,7 +282,9 @@ class OpenPIWebsocket:
     def __init__(self, url: str, timeout: float):
         mods = _ws_modules()
         if mods is None:
-            raise ServerError(f"a ws:// server needs websockets and msgpack: {INSTALL}")
+            raise ServerError(
+                f"a ws:// server needs websockets and msgpack: {install_hint('server')}"
+            )
         _, client = mods
         self.timeout = timeout
         self._stack = contextlib.ExitStack()
@@ -442,7 +444,7 @@ class GrootZmq:
     def __init__(self, url: str, timeout: float, ping_timeout: float | None = None):
         mods = _zmq_modules()
         if mods is None:
-            raise ServerError(f"a zmq:// server needs pyzmq and msgpack: {INSTALL}")
+            raise ServerError(f"a zmq:// server needs pyzmq and msgpack: {install_hint('server')}")
         _, self.zmq = mods
         self.addr, self.timeout = zmq_address(url), timeout
         self.token = _token()

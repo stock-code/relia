@@ -18,6 +18,7 @@ from relia.checks.camera import parse_cameras as _cameras
 from relia.checks.guard import run_checks as _guard_checks
 from relia.checks.robot_check import report_policies as _robot_checks
 from relia.core.axes import ENVS
+from relia.core.install import install_hint
 
 DEFAULT_SEVERITIES = (0.25, 0.5, 1.0)
 
@@ -1417,7 +1418,7 @@ SIM_MODULES = {
 def _missing_extra(name: str) -> str:
     msg = (
         f"this command needs the simulator extra ({name} is not installed): "
-        'pip install "relia-robotics[sim]", or uv sync --extra sim from a checkout'
+        f"{install_hint('sim')}, or uv sync --extra sim from a checkout"
     )
     if sys.version_info >= (3, 14):
         msg += "; the simulators need Python 3.12 or 3.13 (lerobot 0.7.0 pins numpy below 2.3)"
