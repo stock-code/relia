@@ -8,6 +8,7 @@ import pytest
 
 from relia.cli import main
 from relia.core import store
+from relia.core.completeness import completeness
 from relia.core.importer import load_rows
 
 
@@ -100,7 +101,8 @@ def test_empty_or_malformed_results_exit_2(tmp_path, capsys, body):
 def test_episodes_without_a_success_outcome_are_left_out_and_said(tmp_path):
     f = _write(tmp_path / "episode_results.jsonl", [_rec(0, 0, True), _rec(1, 0, None)])
     rows, notes = load_rows(f)
-    assert len(rows) == 1 and any("no success" in n for n in notes)
+    (said,) = completeness(rows)["warnings"]
+    assert len(rows) == 1 and "1 recorded no outcome" in said and notes == []
     g = _write(tmp_path / "none" / "episode_results.jsonl", [_rec(0, 0, None)])
     with pytest.raises(ValueError, match="success"):
         load_rows(g)
@@ -149,7 +151,7 @@ def test_import_prints_the_notes_and_how_rows_pair(tmp_path, capsys):
                [_rec(0, 0, True, 1.7), _rec(1, 0, None), _rec(2, 0, False)])  # fmt: skip
     assert main(["import", str(f), "--name", "a", "--out", str(tmp_path / "o")]) == 0
     out = capsys.readouterr().out
-    assert "1 episode recorded no success outcome" in out and "[0, 1]" in out
+    assert "1 episode has no result (1 recorded no outcome)" in out and "[0, 1]" in out
     assert "From IsaacLab-Arena" in out and "env_id" in out
 
 

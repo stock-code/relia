@@ -18,11 +18,16 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from pathlib import Path
 
 from relia.core import store
 from relia.core.axes import ENVS
 from relia.core.check import LANGUAGE_POLICIES
+from relia.core.completeness import UNKNOWN, completeness, note_missing
+
+ABSENT = "missing from the file"
+NO_OUTCOME = "recorded no outcome"
 
 
 def _read(path: Path) -> tuple[dict, dict]:
@@ -135,6 +140,9 @@ def import_eval(
                     setup={"source": "lerobot-eval", "instruction": instruction},
                 )
             )
+    planned = (info.get("overall") or {}).get("n_episodes")
+    if isinstance(planned, int) and planned > len(rows):
+        note_missing(rows, {"counted in its summary but not listed": planned - len(rows)})
     return rows
 
 
@@ -196,13 +204,20 @@ def inspect_robots_rows(
         "scorer": name,
         "threshold": threshold,
     }
-    rows = []
+    rows, left_out = [], []
+    each = max(len(s["epochs"]) for s in d["samples"])  # every scene gets the same epochs
     for s in d["samples"]:
+        first, lost = len(rows), Counter()
+        lost[ABSENT] = each - len(s["epochs"])
         reasons = s.get("termination_reasons") or []
         events = s.get("events") or []
         for epoch, scores in enumerate(s["epochs"]):
             value = scores.get(name) if scores else None
             if value is None:  # abstained, or the trial errored
+                if not scores:
+                    lost["ended in an error"] += 1
+                elif name in scores:  # not there: a scene with rubrics of its own
+                    lost["got no score"] += 1
                 continue
             ok = float(value) >= threshold
             reason = reasons[epoch] if epoch < len(reasons) else None
@@ -233,6 +248,11 @@ def inspect_robots_rows(
                     setup=made_by,
                 )
             )
+        left_out.append((rows[first:], lost))
+    for scene, lost in left_out:
+        note_missing(scene or rows, lost)  # a scene with no scored trial: on the run's rows
+    if d.get("status") in ("started", "cancelled", "error"):  # whole scenes may be absent too
+        note_missing(rows, {UNKNOWN: 1})
     return rows
 
 
@@ -415,6 +435,7 @@ def import_vla_eval(
             "failures, as the harness counts them"
         )
     if unfinished:
+        note_missing(rows, {"never finished": unfinished} if unfinished > 0 else {UNKNOWN: 1})
         what = f"{unfinished} work item{'s' * (unfinished != 1)}" if unfinished > 0 else "work"
         notes.append(
             f"partial run: {what} unfinished, so these rows cover only the episodes that "
@@ -588,6 +609,7 @@ def import_isaaclab_arena(
     if not files:
         raise ValueError(f"{path}: no IsaacLab-Arena episode_results*.jsonl files")
     rows, seen, no_outcome, bad_score, seeds = [], set(), 0, 0, set()
+    lost: dict[str, Counter] = {}
     for f in files:
         rebuild, rank = (int(g) if g else None for g in ARENA_FILE.match(f.name).groups())
         rebuild = rebuild or 0
@@ -616,6 +638,7 @@ def import_isaaclab_arena(
             ok = r.get("success")
             if not isinstance(ok, bool):
                 no_outcome += 1
+                lost.setdefault(task, Counter())[NO_OUTCOME] += 1
                 continue
             progress = r.get("progress") if isinstance(r.get("progress"), dict) else {}
             raw = progress.get("overall_score")
@@ -638,6 +661,16 @@ def import_isaaclab_arena(
     if not rows:
         what = f"{no_outcome} episodes recorded no success outcome" if no_outcome else "no episodes"
         raise ValueError(f"{path}: {what} (is a success term configured?): nothing to compare")
+    envs: dict[tuple, list[int]] = {}
+    for *env, ep in seen:  # an env numbers its episodes from 0: a gap is one with no record
+        envs.setdefault(tuple(env), []).append(ep)
+    for (task, *_), eps in envs.items():
+        lost.setdefault(task, Counter())[ABSENT] += max(eps) + 1 - len(eps)
+    for task, why in lost.items():
+        scored = [e for e in rows if e.task == task]
+        if not scored:  # a job with no success term: nothing to miss there, and the note says so
+            why.pop(NO_OUTCOME, None)
+        note_missing(scored or rows, why)
     notes = []
     if no_outcome:
         many = no_outcome != 1
@@ -727,6 +760,17 @@ def run_names(paths: list[Path]) -> list[str]:
     return out
 
 
+def other_notes(notes: list[str], rows: list[store.Episode]) -> list[str]:
+    """A reader's notes without the ones relia.core.completeness says in full from its ROWS."""
+    known = completeness(rows)["reasons"].get(NO_OUTCOME)
+
+    def said(note: str) -> bool:
+        same = note.startswith(f"{known} episode") and "recorded no success outcome" in note
+        return same or note.startswith("partial run:")
+
+    return [n for n in notes if not said(n)]
+
+
 def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], list[str]]:
     """Rows and notes for compare, gate, report and drift: relia's own rows as they are, or an
     evaluation output read the way `relia import` reads it, named `run` (default: its name).
@@ -775,4 +819,4 @@ def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], 
             )
     if not eps:
         raise ValueError(f"no episodes in {path}: did the run finish?")
-    return eps, notes
+    return eps, other_notes(notes, eps)

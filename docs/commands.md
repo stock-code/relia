@@ -99,6 +99,27 @@ relia compare old_eval/ new_eval/   # compare, gate, report and drift also read 
 relia report runs/pick_*/act/episodes.jsonl --combine --out report.html  # one run per cell folder (relia pick)
 ```
 
+**Episodes that left no result.** A rate over the finished episodes is too high when the others
+were mostly failures. `import`, `compare`, `gate`, `report`, `transfer`, `rank` and `drift` say so
+when a file shows it, with the rate it would be if all the missing ones had failed. The recorded
+k/n, the verdict and the exit code never change. `--json` has the numbers under `completeness`
+(`import`, `rank` and `drift` say it in words only). What is looked for:
+
+- **No result:** inspect-robots trials that ended in an error or got no score, IsaacLab-Arena
+  episodes with no outcome or a gap in an env's numbering, vla-evaluation-harness work that never
+  finished, a lerobot-eval summary that counts more episodes than it lists. A run that says it did
+  not finish is named even when the number isn't known.
+- **Tasks far behind:** when at least half of three or more tasks have the same number of episodes,
+  any task under 80% of it.
+- **Uneven parallel envs:** IsaacLab-Arena envs whose episode counts differ by more than one while
+  successes ended sooner than failures. A harness that stops at the first N episodes to finish
+  leaves this trace, and drops slow failures (Isaac-GR00T #814). One that lets every started episode
+  finish can leave it too, so relia asks which it was. In a simulation of the first kind (true rate
+  50%, 8 envs, 50 episodes) the recorded rate averaged 53.5% and 991 of 1,000 runs were flagged;
+  with a fixed quota per env, none were.
+
+Not found: episodes dropped by a tool that keeps no trace of them, such as a CSV without their rows.
+
 In another repository's CI, the composite Action runs `relia gate` and fails the job only on a
 clear regression ([action.yml](../action.yml)):
 

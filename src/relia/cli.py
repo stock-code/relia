@@ -256,6 +256,7 @@ def _compare_scores(a, b, args, min_share, notes) -> int:
                 "pairs_total": total, "stopped_at": v.stopped_at, "e_value": v.e_value,
                 "verdict": v.decision, "sentence": v.sentence, "repeat_note": note,
                 "score_fallback": fallback, "notices": notes, "setup_differs": differences(a, b),
+                "completeness": _completeness(a, b),
             })  # fmt: skip
         print(v.sentence)
         for line in [note, *said]:
@@ -276,6 +277,7 @@ def _compare_scores(a, b, args, min_share, notes) -> int:
             "diff_ci": list(v.diff_ci), "verdict": v.decision,
             "episodes_needed": v.more_trials, "sentence": v.sentence, "pairing": pairing,
             "score_fallback": fallback, "notices": notes, "setup_differs": differences(a, b),
+                "completeness": _completeness(a, b),
         })  # fmt: skip
     print(v.sentence)
     print(pairing)
@@ -326,6 +328,7 @@ def _compare_task_scores(a, b, args, notes) -> int:
             "run_a": an, "run_b": bn, "mode": "by_task", "metric": "score",
             "correction": "bonferroni", "tasks": tasks, "score_fallback": fallback,
             "notices": notes, "setup_differs": differences(a, b),
+                "completeness": _completeness(a, b),
         })  # fmt: skip
     s = "s" * (len(rows) != 1)
     print(
@@ -362,6 +365,7 @@ def _compare_json(a, b, args, oa, ob, paired, clusters, v, notes) -> int:
         "p_value": v.p_value, "episodes_needed": v.more_trials, "sentence": v.sentence,
         "pairing": _pairing_note(a, b, args.axis, args.severity, paired, len(oa), clusters),
         "notices": notes, "setup_differs": differences(a, b),
+                "completeness": _completeness(a, b),
         "sim_to_real": _sim_to_real(a, b, oa, ob, paired),
     }, indent=1))  # fmt: skip
     return 0
@@ -472,6 +476,7 @@ def cmd_compare(args) -> int:
                     for r in rows
                 ],
                 "notices": notes, "setup_differs": differences(a, b),
+                "completeness": _completeness(a, b),
             })  # fmt: skip
         print(f"{bn} − {an} by task, intervals for all {len(rows)} tasks at once (Bonferroni):")
         for r in rows:
@@ -527,6 +532,7 @@ def cmd_compare(args) -> int:
                 "pairs_used": len(sa), "pairs_total": total, "stopped_at": v.stopped_at,
                 "e_value": v.e_value, "verdict": v.decision, "sentence": v.sentence,
                 "repeat_note": note, "notices": notes, "setup_differs": differences(a, b),
+                "completeness": _completeness(a, b),
             })  # fmt: skip
         if note:
             print(v.sentence)
@@ -1132,6 +1138,11 @@ def cmd_import(args) -> int:
         f"Imported {len(eps)} episodes from {len(tasks)} task{'s' * (len(tasks) != 1)} "
         f"({ok} succeeded) to {out}"
     )
+    from relia.core.completeness import completeness
+    from relia.core.importer import other_notes
+
+    for warning in completeness(eps)["warnings"]:
+        print(f"Warning: {warning}")
     gym_ids = sorted(
         {
             e.task
@@ -1151,7 +1162,7 @@ def cmd_import(args) -> int:
             f"termination reason; success is {eps[0].setup['scorer']} >= {args.threshold:g}."
         )
     elif source == "isaaclab-arena":
-        for note in vla_notes:
+        for note in other_notes(vla_notes, eps):
             print(f"Warning: {note}.")
         print(
             "From IsaacLab-Arena: rows pair with another run by (task, rebuild, rank, env_id, "
@@ -1159,7 +1170,7 @@ def cmd_import(args) -> int:
             "progress.overall_score is the [0, 1] score for compare --metric score."
         )
     elif source == "vla-eval":
-        for note in vla_notes:
+        for note in other_notes(vla_notes, eps):
             print(f"Warning: {note}.")
         print(
             "From vla-evaluation-harness: rows pair with another run by (task, episode id); "
@@ -1506,6 +1517,13 @@ def _gate(args) -> int:
     return 0 if r.ok else 1
 
 
+def _completeness(*runs) -> list[dict]:
+    """--json: for each run, the episodes that left no result."""
+    from relia.core.completeness import completeness
+
+    return [completeness(eps) for eps in runs]
+
+
 def _gate_json(r, main_eps, cand, alpha: float, notes: list[str], metric="success") -> int:
     import json
 
@@ -1520,6 +1538,7 @@ def _gate_json(r, main_eps, cand, alpha: float, notes: list[str], metric="succes
         "cells": r.cells, "lines": r.lines, "notices": notes,
         "setup_unrecorded": unrecorded,
         "setup_differs": [] if unrecorded else differences(main_eps, cand),
+        "completeness": _completeness(main_eps, cand),
     }, indent=1))  # fmt: skip
     return rc
 

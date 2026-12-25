@@ -206,7 +206,8 @@ def test_success_by_task_keeps_its_json(tmp_path, capsys):
     fa, _ = _suite(tmp_path, "a", {"t1": [0.5] * 5})
     assert main(["compare", str(fa), str(fa), "--by-task", "--json"]) == 0
     d = json.loads(capsys.readouterr().out)
-    assert set(d) == {"run_a", "run_b", "mode", "correction", "tasks", "notices", "setup_differs"}
+    assert set(d) == {"run_a", "run_b", "mode", "correction", "tasks", "notices", "setup_differs",
+                      "completeness"}  # fmt: skip
     assert set(d["tasks"][0]) == {"task", "n", "k_a", "k_b", "diff", "diff_ci", "verdict"}
 
 
