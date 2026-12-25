@@ -93,6 +93,7 @@ seed 1000, the default 360 px), lerobot main @ 7910c20, judged with `relia impor
 - Executing the whole 30-step chunk, as it ships, costs nothing: 468/500 vs 470/500 at 10
   steps, paired −2 to +3 points over 500 pairs, no task clearly different. The SmolVLA warning
   (finding 7) does not carry over, so `relia check-eval` keeps it SmolVLA-only.
+- This is about `lerobot/xvla-libero`: an X-VLA that predicts 7 action numbers needs relative control (finding 21).
 - The control mode costs everything: with relative control (the libero env's default),
   0/100 on the first 10 starting states of each task, vs 92/100 on the same ones with absolute
   control, as lerobot's X-VLA docs use. Paired +92 points (+84 to +96); the sequential test
@@ -526,7 +527,8 @@ What happens with nothing but `lerobot-eval --policy.path=<id> --env.type=libero
 - **Of the 44 that run, 17 hit a trap (39%, 26-53%).** All 17 are SmolVLA.
 - **The silent traps** (a checkpoint can have two): SmolVLA trained on 256x256 images while the env
   renders 360x360, 17 (lerobot #5185); SmolVLA playing its whole 50-step chunk, 12 (#4614).
-- **What they cost is measured on other checkpoints, not on these.** The whole chunk cost
+- **What they cost:** on two of these 17, 24 points on one and too close to tell on the other (finding 21).
+  Before that it was measured on other checkpoints. The whole chunk cost
   `lerobot/smolvla_libero` 19 points on libero_object (finding 7), and X-VLA scored 0/100 without
   absolute control (finding 8). The image size is less clear: 0/20 against 6/20 on one checkpoint, 2
   points or less over 400 paired episodes on another.
@@ -550,7 +552,7 @@ Try it: [lerobot/smolvla_libero](https://reliarobotics.com/preflight/?cmd=lerobo
 [HuggingFaceVLA/smolvla_libero](https://reliarobotics.com/preflight/?cmd=lerobot-eval%20--policy.path%3DHuggingFaceVLA%2Fsmolvla_libero%20--env.type%3Dlibero) (runs, image size), [lerobot/xvla-libero](https://reliarobotics.com/preflight/?cmd=lerobot-eval%20--policy.path%3Dlerobot%2Fxvla-libero%20--env.type%3Dlibero) (runs, control
 mode), and [lerobot/pi05_libero_finetuned_v044](https://reliarobotics.com/preflight/?cmd=lerobot-eval%20--policy.path%3Dlerobot%2Fpi05_libero_finetuned_v044%20--env.type%3Dlibero) (no known trap).
 
-Not checked: whether any of these checkpoints scores lower for it; whether the weights of the 44 load,
+Not checked: what it costs beyond the two we ran (finding 21); whether the weights of the 44 load,
 since "it runs" is judged from the config; what their authors ran, which may well have had the right
 flags; models without the tag or whose card names no dataset; RoboCasa, and Meta-World beyond one
 checkpoint.
@@ -606,6 +608,42 @@ Not checked: the episodes and videos themselves; whether a still action was mean
 whether any policy trained on these did worse; GR00T datasets whose name and tags don't say so
 (8 of the 328 v2.1 datasets above have GR00T's layout); gated ones; and mean/std normalization in
 GR00T, which only some configurations use.
+
+## 21. On two public LIBERO checkpoints relia's fixes gained 24 points on one and can't be told apart on the other; for a third its advice was wrong
+Finding 19 counted traps in configs. On 25 December 2026 we ran some of those checkpoints: four drawn at
+random within each kind of trap (seed 0), before any score was seen, at the commits in
+`docs/hub-checkpoint-audit.json`. Two ran. The other two stopped in lerobot, which corrected finding 19.
+
+`lerobot-eval` 0.7.1 on `libero_spatial`, 10 tasks with the same 10 starting states each for both commands
+(100 pairs), seed 1000, MuJoCo 3.3.7 on Apple Silicon, judged with `relia import` and `relia compare`:
+
+| Checkpoint | Plain command | With relia's advice | Paired difference |
+|---|---|---|---|
+| `vlasil/smolvla_20251227_032720_libero_spatial`: 50 steps at 360 px, against 10 steps at 256 px | 42/100 | 66/100 | **+24 (+11 to +36)** |
+| `reece-omahoney/smolvla-libero-bsz-256`: 360 px against 256 px, 8 steps in both | 86/100 | 91/100 | +5 (-3 to +13), can't tell yet |
+
+- **vlasil:** 35 starting states succeeded only with the advice, 11 only without. Both flags changed at once,
+  so this doesn't say which one did it. By task, none of the ten is settled at 10 pairs each.
+- **reece-omahoney:** 9 only at 256 px, 4 only at 360 px. If the 5 points are real, about 306 more
+  episodes per setting would settle it. It fits finding 7, where image size alone moved SmolVLA little.
+- **X-VLA: relia's advice was wrong.** relia told every X-VLA on LIBERO to use absolute control, measured on
+  `lerobot/xvla-libero` (finding 8). `bensturgis/xvla-libero-07` predicts LIBERO's own 7 action numbers, not
+  that checkpoint's 20, and its saved action range is that of the relative actions in LIBERO's datasets. We
+  wrote down before running it that relative control should win. It did: **69/100 against 2/100**, paired
+  +67 (+56 to +75). `relia check-eval` now tells such a checkpoint to stay relative.
+- **That X-VLA is not a result of the plain command,** which stops: lerobot 0.7.1 gives every X-VLA on LIBERO
+  9 state numbers and this one declares 8. We ran a copy in float32 with lerobot's X-VLA step for LIBERO
+  switched off, and with the vision model's sizes, missing from its config, taken from `lerobot/xvla-libero`.
+  Two more of the 118 (`bensturgis/xvla-libero-05` and `-09`) declare the same 7 and 8 and got the same
+  wrong advice; they were not run.
+- **The fourth can't run at all:** `JunnDooChoi/slurm_smolvla_ufos_state8_f256_libero_260625` has a field and a
+  state layer lerobot doesn't have.
+- `vlasil` was loaded without first downloading its base model (`--policy.load_vlm_weights=false`), the same in
+  both runs; its own file holds every weight.
+
+Not checked: other suites, including `libero_10`, which the plain command runs by default; 256 px and 10 steps
+apart on vlasil; the other 15 checkpoints that run with a trap, so this is no average over them; whether
+their authors evaluated them with other flags.
 
 ## Not shown
 Simulation only; one task per robot (two LIBERO suites; SmolVLA on both, X-VLA on one); stress axes one at a time, except one pair (light and camera shift, finding 14); one demo-quality test (finding 15); leads under about 15 points need 140-200 pairs to settle, and occlusion's hadn't at 200 (finding 16); one or two training seeds per policy, so a gap between two checkpoints is for those weights, not their recipe (finding 17); failure stages say where an

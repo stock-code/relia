@@ -369,7 +369,21 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                 "Pass --policy.n_action_steps=10.",
             )
         )
-    if ptype == "xvla" and env == "libero" and args.get("env.control_mode") != "absolute":
+    action = ((config.get("output_features") or {}).get("action") or {}).get("shape")
+    if ptype == "xvla" and env == "libero" and action == [7]:
+        out.append(
+            Warning_(
+                "control",
+                "this X-VLA predicts LIBERO's own 7 action numbers, not the 20 of "
+                "lerobot/xvla-libero. lerobot 0.7.1 gives every X-VLA on LIBERO 9 state numbers, "
+                "so it stops with a shape mismatch if the checkpoint declares 8, and no flag "
+                "changes that. LIBERO's datasets store relative actions, so keep the env's "
+                "default, relative control: with lerobot's X-VLA step switched off, "
+                "bensturgis/xvla-libero-07 scored 69/100 that way on libero_spatial, and 2/100 "
+                "on the same starting states with absolute control.",
+            )
+        )
+    elif ptype == "xvla" and env == "libero" and args.get("env.control_mode") != "absolute":
         out.append(
             Warning_(
                 "control",
