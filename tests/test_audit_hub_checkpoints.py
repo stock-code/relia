@@ -58,6 +58,15 @@ def test_the_draw_is_repeatable_and_no_model_is_in_two_groups():
     (_smolvla(input_features={"observation.images.image": {"shape": [256, 256, 3]}}), True),
     (_smolvla(input_features={**CAMS, "observation.state": {"shape": [6]}}), True),
     ({**_smolvla(), "type": "wall_x"}, True),
+    # a fork's policy type, and a fork's field on a policy lerobot does have
+    ({**_smolvla(), "type": "smolvla_align"}, True),
+    (_smolvla(n_state_dim=8), True),
+    # lerobot's own X-VLA step turns LIBERO's 8 state numbers into 9
+    (_smolvla(type="xvla"), True),
+    (_smolvla(type="xvla", input_features={**CAMS, "observation.state": {"shape": [9]}}), False),
+    # GR00T N1.5: the field is still known, any value but none is refused
+    (_smolvla(type="groot", tokenizer_assets_repo="lerobot/eagle2hg-processor-groot-n1p5"), True),
+    (_smolvla(type="groot", tokenizer_assets_repo=None), False),
 ])  # fmt: skip
 def test_which_configs_lerobot_refuses(config, stops):
     assert ckpt.stops("libero", config) is stops

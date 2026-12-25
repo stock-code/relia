@@ -47,6 +47,14 @@ BENCHMARKS = [
     (r"lerobot/metaworld_mt50", "metaworld", ""),
 ]
 STATE_SIZE = {"libero": 8, "pusht": 2, "aloha": 14, "metaworld": 4}  # what each env sends
+# policy type -> the fields its config class has in lerobot 0.7.1; any other type or field stops it.
+# From PreTrainedConfig.get_known_choices() and dataclasses.fields() of each class.
+LEROBOT_FIELDS = {
+    name: {"type", *fields.split()}
+    for name, fields in json.loads(
+        (Path(__file__).parent / "lerobot-0.7.1-policy-fields.json").read_text()
+    ).items()
+}
 REASONS = [
     ("no config.json", r"HTTP (Error )?404"),
     ("gated: needs an accepted agreement", r"HTTP (Error )?40[13]"),
@@ -115,12 +123,25 @@ def facts(config: dict) -> list[str]:
     return out
 
 
-def stops(env: str, config: dict) -> bool:
-    """Whether lerobot 0.7.1 refuses the plain command before its first episode: it wants every
-    camera the checkpoint declares (its own empty_camera slots aside) from the env, channel first,
-    and the env's own state size (validate_checkpoint); and consent for custom tokenizer code."""
-    if config["type"] in pf.CUSTOM_CODE_POLICIES:
+def refused(config: dict) -> bool:
+    """Whether lerobot 0.7.1 can't read this config at all: a policy type it doesn't have, a field
+    its config class doesn't have (both usual for a fork), or GR00T N1.5, which it removed."""
+    known = LEROBOT_FIELDS.get(config["type"])
+    if known is None or not config.keys() <= known:
         return True
+    return config["type"] == "groot" and config.get("tokenizer_assets_repo") is not None
+
+
+def stops(env: str, config: dict) -> bool:
+    """Whether lerobot 0.7.1 refuses the plain command before its first episode: it must be able to
+    read the config; it wants every camera the checkpoint declares (its own empty_camera slots
+    aside) from the env, channel first, and the env's own state size (validate_checkpoint); and
+    consent for custom tokenizer code."""
+    if refused(config) or config["type"] in pf.CUSTOM_CODE_POLICIES:
+        return True
+    state = STATE_SIZE[env]
+    if (config["type"], env) == ("xvla", "libero"):
+        state = 9  # lerobot's X-VLA step for LIBERO sends the rotation as 6 numbers, not 3
     empty = range(config.get("empty_cameras") or 0)
     slots = {f"observation.images.empty_camera_{i}" for i in empty}
     for name, spec in config["input_features"].items():
@@ -128,7 +149,7 @@ def stops(env: str, config: dict) -> bool:
         if name in slots:
             continue
         if name == "observation.state":
-            if shape != [STATE_SIZE[env]]:
+            if shape != [state]:
                 return True
         elif name not in pf.ENV_FACTS[env].cameras or len(shape) != 3 or shape[0] != 3:
             return True
