@@ -90,3 +90,17 @@ def test_help_names_what_each_command_does_today():
     intro = " ".join(text[: text.index("options:")].split())
     for w in ("dataset", "eval command", "policy server", "compare", "gate"):
         assert w in intro, f"{w} is missing from: {intro}"
+
+
+def test_the_command_list_names_the_flags_for_a_problem_people_search_for(capsys):
+    with contextlib.suppress(SystemExit):
+        main(["--help"])
+    listed = {x.split()[0]: x for x in capsys.readouterr().out.splitlines() if x.startswith("    ")}
+    for cmd, flag in {
+        "check-demos": "--videos-only",
+        "check-server": "--obs",
+        "check-view": "--sim-ref",
+        "guard": "--sim-ref",
+    }.items():
+        assert flag in listed[cmd], listed[cmd]
+        assert len(listed[cmd].split(None, 1)[1]) <= 120, listed[cmd]

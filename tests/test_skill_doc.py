@@ -50,3 +50,23 @@ def test_the_skill_covers_transfer_and_what_it_has_not_been_tried_on():
     for text in ("--sim", "--real", "--pair", "--metric score", "--markdown", "--json",
                  "not yet tried on real-robot results"):  # fmt: skip
         assert text in row, text
+
+
+def test_the_skill_covers_the_pre_run_flags_in_the_row_an_agent_would_read():
+    rows = {x.split(" | ")[0].strip("| "): x for x in SKILL.splitlines() if x.startswith("| ")}
+    for start, texts in {
+        "A local dataset's videos": ("--videos-only", "ffprobe", "more than 2 frames"),
+        "Before a session with a remote policy server": ("--max-boundary-jump", "chunk_jumps"),
+        "Before a real-arm session": ("check-view", "--sim-ref"),
+        "Every session, automatically": ("--sim-ref", "--save-ref"),
+        "Sim results and real-robot": ("https://reliarobotics.com/transfer/",),
+    }.items():
+        row = next(v for k, v in rows.items() if k.startswith(start))
+        for text in texts:
+            assert text in row, (start, text)
+
+
+def test_the_skill_says_what_to_do_when_the_installed_version_lacks_a_flag():
+    # This file is read from main, so it can name a flag the PyPI version doesn't have yet.
+    top = " ".join(SKILL[: SKILL.index("## Which command, when")].split())
+    assert "unrecognized arguments" in top and "uv tool upgrade relia-robotics" in top

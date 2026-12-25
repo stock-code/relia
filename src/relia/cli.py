@@ -3087,8 +3087,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cd = sub.add_parser(
         "check-demos",
-        help="before training: contradictory or cut-off demos; --stats-only: LeRobot, OpenPI or "
-        "GR00T normalization stats, no GPU",
+        help="before training: bad demos; --stats-only: LeRobot, OpenPI or GR00T stats, no GPU; "
+        "--videos-only: videos against rows",
     )
     cd.add_argument("root", help="a LeRobot dataset folder, or a Hub dataset id (owner/name)")
     cd.add_argument(
@@ -3135,8 +3135,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cs = sub.add_parser(
         "check-server",
-        help="before a session: is a remote policy server fast enough for the action-chunk "
-        "deadline, and are its actions sane?",
+        help="before a session: does a policy server meet the chunk deadline with sane actions? "
+        "--obs LIST: jumps between chunks",
     )
     cs.add_argument(
         "url",
@@ -3222,7 +3222,9 @@ def main(argv: list[str] | None = None) -> int:
     cs.set_defaults(fn=cmd_check_server)
 
     cv = sub.add_parser(
-        "check-view", help="before a session: has the camera or light moved since training?"
+        "check-view",
+        help="before a session: has the camera or light moved since training? "
+        "--sim-ref: against a simulated dataset",
     )
     cv.add_argument("root", help="the policy's training dataset: a folder or a Hub id (owner/name)")
     cv.add_argument("--repo-id", default="local/dataset", help="a local folder's repo id")
@@ -3349,7 +3351,8 @@ def main(argv: list[str] | None = None) -> int:
 
     gd = sub.add_parser(
         "guard",
-        help="before a session: run the checks, then start your command only if they pass",
+        help="before a session: run the checks, then start your command only if they pass; "
+        "--sim-ref: against a render",
         description="relia guard [checks] -- <command ...>: runs each check asked for; any "
         "failure stops the command from starting (exit 1). Without a command it is a gate.",
     )
