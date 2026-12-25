@@ -70,10 +70,15 @@ def is_synthetic(eps) -> bool:
 
 
 def notices(runs) -> list[str]:
-    """What a report must say first about made-up rows among these runs (each once)."""
-    out = []
+    """What a report must say first about these runs: made-up rows (each kind once), and episodes
+    that left no result."""
+    from relia.core.completeness import completeness
+
+    runs, out = list(runs), []
     if any(any((e.setup or {}).get("source") == SOURCE for e in eps) for eps in runs):
         out.append(NOTICE)
     if any(_fake(eps) for eps in runs):
         out.append(FAKE_NOTICE)
+    for eps in runs:
+        out += [w for w in completeness(eps)["warnings"] if w not in out]
     return out

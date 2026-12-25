@@ -17,6 +17,7 @@ from itertools import combinations
 
 from relia.core import store
 from relia.core.axes import ENVS
+from relia.core.completeness import completeness
 from relia.core.demo import notices
 from relia.core.report import _mean_ci, mean_score, pair, starts
 from relia.core.stats import (
@@ -277,6 +278,11 @@ def transfer(checkpoints: list[tuple[str, Rows, Rows]], metric: str = "success")
         "counts": {s: sum(p["status"] == s for p in pairs) for s in STATUSES},
         "notes": notes,
         "notices": notices([eps for _, sides in points for eps in sides.values()]),
+        "completeness": [
+            {"checkpoint": name, "side": s, **completeness(sides[s])}
+            for name, sides in points
+            for s in SIDES
+        ],
     }
 
 

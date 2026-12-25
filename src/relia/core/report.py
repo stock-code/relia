@@ -18,6 +18,7 @@ from pathlib import Path
 
 from relia.core import store
 from relia.core.axes import axis_description, axis_label
+from relia.core.completeness import completeness
 from relia.core.demo import is_synthetic, notices
 from relia.core.setup import differences as setup_differences
 from relia.core.stats import (
@@ -1531,6 +1532,7 @@ def report_data(
         "reviews_files": review_files,
         "synthetic": any(is_synthetic(eps) for eps in runs.values()),
         "notices": notices(runs.values()),
+        "completeness": [completeness(eps) for eps in runs.values()],
         "runs": out_runs,
         "comparisons": comparisons,
         "not_checked": [_text(x) for x in items],
