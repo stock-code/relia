@@ -525,9 +525,10 @@ def _impossible_std(st: dict) -> float | None:
 
 
 def _is_depth(spec: dict) -> bool:
-    """lerobot marks a depth map in the feature's video info: near is dark there, not covered."""
-    info = spec.get("info") or spec.get("video_info")
-    return isinstance(info, dict) and info.get("video.is_depth_map") is True
+    """Whether lerobot marks it as a depth map, where dark means near, not covered: `is_depth_map`
+    in the feature's info since 0.7, `video.is_depth_map` there or in video_info before."""
+    infos = [i for i in (spec.get("info"), spec.get("video_info")) if isinstance(i, dict)]
+    return any(i.get("is_depth_map") or i.get("video.is_depth_map") for i in infos)
 
 
 def _camera(key: str, st, depth: bool = False) -> list[dict]:

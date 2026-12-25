@@ -58,7 +58,11 @@ def test_a_camera_that_may_have_seen_something_is_not_called_black(st):
 
 
 def test_a_depth_map_is_not_a_picture():
-    assert _issues(LEEAFE, **{"video.is_depth_map": True}) == []
+    assert _issues(LEEAFE, **{"video.is_depth_map": True}) == []  # before lerobot 0.7
+    assert _issues(LEEAFE, is_depth_map=True) == []
+    info, stats = _with(LEEAFE)
+    info["features"][CAM]["video_info"] = {"video.is_depth_map": True}
+    assert audit(info, stats) == []
     assert _issues(LEEAFE, **{"video.is_depth_map": False}) == ["black_camera"]
 
 
