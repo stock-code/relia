@@ -18,11 +18,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from relia.checks.server_check import ServerError, _actions, connect, percentiles
+from relia.checks.server_check import ServerError, _actions, connect, percentiles, shown_error
 
 MAX_CLIENTS = 64
 CONNECTIONS = {
-    "http-json": "each request on its own HTTP connection",
+    "http-json": "each request on its own HTTP connection; relia's JSON encoding is not timed "
+    "here, unlike with one client",
     "openpi-ws": "one websocket per client: a connection carries one request at a time",
     "groot-zmq": "one REQ socket per client: a socket carries one request at a time, and GR00T's "
     "server answers one request after another",
@@ -42,8 +43,9 @@ class _Client:
         if self.link is None:
             self.link = connect(self.url, self.timeout)
 
-    def ask(self, obs: dict, at: float) -> tuple[float | None, np.ndarray | None, str | None]:
-        """(milliseconds, actions, error) of one call sent at time AT."""
+    def ask(self, obs: bytes, at: float) -> tuple[float | None, np.ndarray | None, str | None]:
+        """(milliseconds, actions, error) of one call sent at time AT. OBS is already
+        encoded, so the time is the server's and the network's, not relia's."""
         if self.failed >= GIVE_UP:
             return None, None, "not sent: this client had failed several times in a row"
         try:
@@ -53,10 +55,10 @@ class _Client:
             reply = self.link.infer(obs)
             ms = (time.perf_counter() - start) * 1000
             got = _actions(reply)
-        except ServerError as exc:
+        except (ServerError, OSError) as exc:
             self.failed += 1
             self.close()
-            return None, None, str(exc)
+            return None, None, shown_error(self.url, exc)
         self.failed = 0
         return ms, got, None
 
@@ -72,7 +74,7 @@ class _Client:
 
 def probe(
     url: str,
-    sent: list[dict],
+    sent: list[bytes],
     alone: list[np.ndarray],
     again: list[np.ndarray],
     clients: int,
@@ -81,10 +83,10 @@ def probe(
     deadline_ms: float | None,
     transport: str,
 ) -> dict:
-    """len(SENT) rounds of CLIENTS overlapping calls. ALONE holds the reply to each observation
-    when it was sent by itself, AGAIN the replies to the first of them sent by itself once more:
-    a server that repeats itself there must also do so here. The report entry, with its problems
-    under "problems"."""
+    """len(SENT) rounds of CLIENTS overlapping calls with encoded observations. ALONE holds the
+    reply to each observation when it was sent by itself, AGAIN the replies to the first of them
+    sent by itself once more: a server that repeats itself there must also do so here. The report
+    entry, with its problems under "problems"."""
     team = [_Client(url, timeout) for _ in range(clients)]
     calls = []  # (client, observation, ms, actions, error)
     try:

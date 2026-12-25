@@ -187,8 +187,11 @@ class Http:
     def __init__(self, url: str, timeout: float):
         self.url, self.timeout, self.token = url, timeout, _token()
 
-    def infer(self, obs: dict) -> dict:
-        body = json.dumps(_jsonable(obs)).encode()
+    def pack(self, obs: dict) -> bytes:
+        return json.dumps(_jsonable(obs)).encode()
+
+    def infer(self, obs: dict | bytes) -> dict:
+        body = obs if isinstance(obs, bytes) else self.pack(obs)
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
@@ -215,6 +218,10 @@ class Http:
             raise ServerError(
                 f"the URL's host or port can't be read (a password goes in {TOKEN_ENV}, not in "
                 "the URL)"
+            ) from None
+        except http.client.HTTPException as exc:  # cut off in the reply, or no HTTP at all
+            raise ServerError(
+                f"the connection broke before the whole reply came ({type(exc).__name__})"
             ) from None
         try:
             got = json.loads(raw)
@@ -321,9 +328,12 @@ class OpenPIWebsocket:
         except Exception as exc:
             raise ServerError(f"{what} is not msgpack: {exc}") from None
 
-    def infer(self, obs: dict) -> dict:
+    def pack(self, obs: dict) -> bytes:
+        return packb(obs)
+
+    def infer(self, obs: dict | bytes) -> dict:
         try:
-            self.ws.send(packb(obs))
+            self.ws.send(obs if isinstance(obs, bytes) else self.pack(obs))
         except Exception as exc:
             raise ServerError(f"could not send an observation: {exc}") from None
         got = self._recv("actions")
@@ -469,11 +479,14 @@ class GrootZmq:
             self.close()
             raise
 
-    def _call(self, request: dict, what: str):
+    def _packed(self, request: dict) -> bytes:
         if self.token:  # as GR00T's PolicyClient: every request carries the server's --api-token
             request = {**request, "api_token": self.token}
+        return groot_packb(request)
+
+    def _call(self, request: dict | bytes, what: str):
         try:
-            self.sock.send(groot_packb(request))
+            self.sock.send(request if isinstance(request, bytes) else self._packed(request))
             msg = self.sock.recv()
         except self.zmq.Again:
             raise _NoReply(f"timed out after {self.timeout:g} s waiting for {what}") from None
@@ -500,10 +513,17 @@ class GrootZmq:
             raise ServerError(f"server error: {err}")
         return got
 
-    def infer(self, obs: dict) -> dict:
-        reply = self._call(
-            {"endpoint": "get_action", "data": {"observation": obs, "options": None}}, "actions"
+    def pack(self, obs: dict) -> bytes:
+        return self._packed(
+            {"endpoint": "get_action", "data": {"observation": obs, "options": None}}
         )
+
+    def infer(self, obs: dict | bytes) -> dict:
+        try:
+            body = obs if isinstance(obs, bytes) else self.pack(obs)
+        except TypeError as exc:
+            raise ServerError(f"could not send the observation: {exc}") from None
+        reply = self._call(body, "actions")
         act = reply[0] if isinstance(reply, list | tuple) and reply else reply
         if not isinstance(act, dict) or not act:
             raise ServerError("the reply is not GR00T's (action dict, info)")
@@ -688,8 +708,10 @@ def run(
     if clients > 1:
         from relia.checks.server_load import probe
 
-        load = probe(url, sent[warmup:], outs, again, clients, stagger_ms, timeout, deadline_ms,
-                     t.name)  # fmt: skip
+        # encoded once, up front: Python would do it for one client at a time, and a camera image
+        # takes JSON longer than many servers take to answer
+        packed = [t.pack(o) for o in sent[warmup:]]
+        load = probe(url, packed, outs, again, clients, stagger_ms, timeout, deadline_ms, t.name)
         problems.extend(load.pop("problems"))
     if isinstance(obs, list):
         names = bounds["names"] if bounds else None
@@ -961,12 +983,16 @@ def failure(url: str, exc: ServerError, obs, prefix: str = "") -> str:
         and TOKEN_ENV not in str(exc)
         else ""
     )
+    return f"{_shown(url)}: {shown_error(url, exc)}{hint}"
+
+
+def shown_error(url: str, exc: Exception) -> str:
+    """An error's text without the token or anything secret in the URL: a server may echo both."""
     try:
         token = _token()
     except ServerError:
         token = None
-    shown = _shown(url)
-    return _redact(f"{shown}: {str(exc).replace(url, shown)}{hint}", token)
+    return _redact(str(exc).replace(url, _shown(url)), token)
 
 
 def deadline_text(rep: dict) -> str:

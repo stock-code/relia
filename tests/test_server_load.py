@@ -263,3 +263,86 @@ def test_groot_clients_have_a_socket_each(capsys, tmp_path):
     c = got["concurrency"]
     assert "one REQ socket per client" in c["connections"] and c["failed_calls"] == 0
     assert code == 1 and c["deadline_misses"] >= 5 and c["mixed_up"] == 0, got
+
+
+def test_relias_own_encoding_is_not_the_servers_time(serve, capsys, tmp_path):  # noqa: F811
+    # JSON for a camera image takes relia longer than this server takes to answer, and Python
+    # encodes for one client at a time: counted, it made a parallel server look 3x slower
+    def quick(obs, i):
+        return 200, {"actions": [[float(i % 7) + 0.1 * j for j in range(6)]] * 4}
+
+    f = tmp_path / "obs.json"
+    f.write_text(json.dumps({"state": [0.1] * 6, "image": [[[7, 8, 9]] * 320] * 240}))
+    from relia.checks.server_check import Http
+
+    slow, real = [], Http.pack
+
+    def pack(self, obs):
+        slow.append(1)
+        time.sleep(0.15)
+        return real(self, obs)
+
+    Http.pack = pack
+    try:
+        _, got = _run(capsys, serve(quick), *N, "--obs", str(f), "--no-sensitivity",
+                         "--concurrency", "3")  # fmt: skip
+    finally:
+        Http.pack = real
+    assert "not timed here" in got["concurrency"]["connections"]
+    assert slow and got["latency_ms"]["p50"] > 150  # one client: still counted, as before
+    assert got["concurrency"]["latency_ms"]["p50"] < 120, got["concurrency"]
+
+
+def test_errors_under_load_never_show_the_token_or_the_urls_secrets(capsys, monkeypatch, serve):  # noqa: F811
+    monkeypatch.setenv("RELIA_SERVER_TOKEN", "s3cret-token")
+    busy = {"n": 0}
+
+    def leaks(obs, i):
+        busy["n"] += 1
+        time.sleep(0.03)
+        crowd = busy["n"] > 1
+        time.sleep(0.01)
+        busy["n"] -= 1
+        return (500, "headers: Bearer s3cret-token") if crowd else _two(obs, i)
+
+    url = serve(leaks) + "?key=hunter2"
+    for extra in (["--json"], ["--markdown"], []):
+        code = main(["check-server", url, *N, "--concurrency", "2", *extra])
+        out = capsys.readouterr().out
+        assert code == 1 and "HTTP 500" in out and "s3cret" not in out, out
+    calls = [(0, 0, None, None, server_load.shown_error("http://h/a?key=hunter2", ValueError(
+        "could not reach http://h/a?key=hunter2: s3cret-token")))]  # fmt: skip
+    assert "hunter2" not in calls[0][4] and "s3cret" not in calls[0][4]
+
+
+def test_a_reply_cut_off_under_load_is_a_failed_call(capsys):
+    import socketserver
+
+    busy, lock = {"n": 0}, threading.Lock()
+
+    class Cut(socketserver.StreamRequestHandler):
+        def handle(self):
+            size = 0
+            while (line := self.rfile.readline()) not in (b"\r\n", b""):
+                if line.lower().startswith(b"content-length"):
+                    size = int(line.split(b":")[1])
+            obs = json.loads(self.rfile.read(size))
+            with lock:
+                busy["n"] += 1
+            time.sleep(0.03)
+            crowd = busy["n"] > 1
+            time.sleep(0.01)
+            with lock:
+                busy["n"] -= 1
+            body = json.dumps(_two(obs, 0)[1]).encode()
+            head = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+            self.wfile.write(head.encode() + (body[:20] if crowd else body))
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Cut) as srv:
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_address[1]}/act"
+        code, got = _run(capsys, url, *N, "--concurrency", "2")
+        srv.shutdown()
+    assert code == 1 and got["concurrency"]["failed_calls"] > 0, got
+    assert any("before the whole reply" in p for p in got["problems"]), got["problems"]
