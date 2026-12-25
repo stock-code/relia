@@ -1,6 +1,6 @@
 [project]
 name = "relia-robotics"
-version = "0.1.9"
+version = "0.1.10"
 description = "Honest reliability reports for robot policies: success rates with confidence intervals, trials needed, and a failure taxonomy."
 readme = "README.md"
 license = "MIT"
