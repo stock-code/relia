@@ -64,26 +64,31 @@ QUANTILE = re.compile(r"q\d\d")
 EPISODES = "episodes_stats.jsonl"  # LeRobot v2.1's per-episode stats, under meta/
 
 
-def _folder_stats(d: Path, where: str) -> tuple[dict | None, bool]:
-    """(stats, whether they were combined from episodes_stats.jsonl) of a meta folder; (None,
-    False) when it holds neither file."""
+def _folder_stats(d: Path, where: str) -> tuple[dict | None, int]:
+    """(stats, how many episodes of episodes_stats.jsonl they were combined from: 0 for a
+    stats.json) of a meta folder; (None, 0) when it holds neither file."""
     if (d / "stats.json").is_file():
-        return _json((d / "stats.json").read_text(), f"{where}: stats.json"), False
+        return _json((d / "stats.json").read_text(), f"{where}: stats.json"), 0
     if not (d / EPISODES).is_file():
-        return None, False
-    with (d / EPISODES).open() as f:
-        return combine_episodes(f, f"{where}: {EPISODES}"), True
+        return None, 0
+    lines = (d / EPISODES).read_text().split("\n")
+    return combine_episodes(lines, f"{where}: {EPISODES}"), _count(lines)
 
 
-def _hub_stats(repo: str, rev: str) -> tuple[dict | None, bool]:
+def _count(lines: list[str]) -> int:
+    return sum(bool(x.strip()) for x in lines)
+
+
+def _hub_stats(repo: str, rev: str) -> tuple[dict | None, int]:
     """_folder_stats, for a Hub dataset."""
     stats = _fetch(repo, rev, "stats.json", missing_ok=True)
     if stats is not None:
-        return stats, False
+        return stats, 0
     text = _download(repo, rev, EPISODES, missing_ok=True)
     if text is None:
-        return None, False
-    return combine_episodes(text.split("\n"), f"{repo} meta/{EPISODES}"), True
+        return None, 0
+    lines = text.split("\n")
+    return combine_episodes(lines, f"{repo} meta/{EPISODES}"), _count(lines)
 
 
 def combine_episodes(lines: Iterable[str], where: str) -> dict:
@@ -111,6 +116,8 @@ def combine_episodes(lines: Iterable[str], where: str) -> dict:
                 raise ValueError(f"{at}: {key}'s stats hold something that is no number") from None
             if gone := [f for f in ("mean", "std", "count") if f not in st]:
                 raise ValueError(f"{at}: {key} has no {gone[0]}")
+            if (st["std"] < 0).any():  # squared below, so no later check would see the sign
+                raise ValueError(f"{at}: {key} has a negative standard deviation")
             st["var"] = st.pop("std") ** 2
             old = out.get(key)
             if old is None:
@@ -152,9 +159,9 @@ def load(root: str) -> tuple[dict, dict]:
     return _load(root)[:2]
 
 
-def _load(root: str) -> tuple[dict, dict, bool]:
-    """(info, stats, whether the stats were combined from the episodes'). Raises ValueError for a
-    path that is neither, a missing file or bad JSON; OSError for a network failure."""
+def _load(root: str) -> tuple[dict, dict, int]:
+    """(info, stats, how many episodes' stats were combined into them, if any). Raises ValueError
+    for a path that is neither, a missing file or bad JSON; OSError for a network failure."""
     p = Path(root)
     if p.exists():
         meta = p / "meta"
@@ -225,7 +232,7 @@ def _download(repo: str, rev: str, name: str, missing_ok: bool = False) -> str |
         raise OSError(f"{repo} meta/{name}: Connection closed before the whole file") from None
 
 
-def _groot_stats(got: tuple[dict | None, bool], where: str) -> tuple[dict, bool]:
+def _groot_stats(got: tuple[dict | None, int], where: str) -> tuple[dict, int]:
     if got[0] is None:
         raise ValueError(
             f"{where}: a GR00T dataset with no meta/stats.json yet (GR00T writes it the first "
@@ -234,9 +241,9 @@ def _groot_stats(got: tuple[dict | None, bool], where: str) -> tuple[dict, bool]
     return got  # type: ignore[return-value]
 
 
-def _hub_groot(root: str) -> tuple[dict, dict, dict | None, bool] | None:
-    """(stats, modality, info or None, whether the stats were combined from the episodes') when a
-    Hub dataset is an Isaac-GR00T one (it has meta/modality.json); None for a plain LeRobot one."""
+def _hub_groot(root: str) -> tuple[dict, dict, dict | None, int] | None:
+    """(stats, modality, info or None, how many episodes' stats were combined, if any) when a Hub
+    dataset is an Isaac-GR00T one (it has meta/modality.json); None for a plain LeRobot one."""
     repo, rev = _hub(root)
     modality = _fetch(repo, rev, "modality.json", missing_ok=True)
     if modality is None:
@@ -626,9 +633,25 @@ def audit_path(root: str) -> tuple[str, list[dict]]:
             if _is_groot(d):
                 return _groot_folder(d, root)
     elif not p.exists() and (groot := _hub_groot(root)):
-        return "groot-v2.1" if groot[3] else "groot", audit_groot(*groot[:3])
+        return _judged("groot", audit_groot(*groot[:3]), groot[2], groot[3])
     info, stats, combined = _load(root)
-    return "lerobot-v2.1" if combined else "lerobot", audit(info, stats)
+    return _judged("lerobot", audit(info, stats), info, combined)
+
+
+def _judged(fmt: str, found: list[dict], info: dict | None, combined: int) -> tuple[str, list]:
+    """audit_path's answer. Stats combined from COMBINED episodes are marked as such, and are a
+    finding of their own when info.json counts more episodes than that."""
+    if not combined:
+        return fmt, found
+    total = (info or {}).get("total_episodes")
+    if isinstance(total, int) and combined < total:
+        found = [{
+            "issue": "partial_stats", "feature": None, "name": None, "value": combined,
+            "text": f"meta/{EPISODES} has stats for {combined} of the {total} episodes "
+            "meta/info.json counts, so the rest were not checked, and lerobot's converter to v3.0 "
+            "stops on it. Recompute the dataset's stats.",
+        }, *found]  # fmt: skip
+    return f"{fmt}-v2.1", found
 
 
 def _is_groot(d: Path) -> bool:
@@ -647,7 +670,7 @@ def _groot_folder(d: Path, root: str) -> tuple[str, list[dict]]:
     info = (
         _json(_read(d / "info.json"), f"{root}: info.json") if (d / "info.json").is_file() else None
     )
-    return "groot-v2.1" if combined else "groot", audit_groot(stats, modality, info)
+    return _judged("groot", audit_groot(stats, modality, info), info, combined)
 
 
 def _lengths(key: str, st: dict, fields: tuple[str, ...]) -> list[dict]:
@@ -715,6 +738,8 @@ def _groot_vector(
         still, flat = same("min", "max", i), same("q01", "q99", i)
         if still is None:
             still = std == 0
+        ends = one("q01", i), one("q99", i)
+        narrow = None not in ends and 0 <= ends[1] - ends[0] < NEAR_ZERO_STD
         issue, value, text = "near_zero_std", std, ""
         if still and kind == "action":
             text = (
@@ -732,15 +757,19 @@ def _groot_vector(
                 else "the model never sees it move"
             )
             lo, hi = one("min", i), one("max", i)
-            ends = "" if lo is None or hi is None else f", though it goes from {lo:.4g} to {hi:.4g}"
+            goes = "" if lo is None or hi is None else f", though it goes from {lo:.4g} to {hi:.4g}"
             text = (
-                f"{name} has q01 = q99 = {value:.4g}{ends}: it moves in about 2% of the frames at "
+                f"{name} has q01 = q99 = {value:.4g}{goes}: it moves in about 2% of the frames at "
                 "most. Normalizing by percentiles (GR00T N1.7's default) treats it as "
                 f"constant, so {lost}. Set use_percentiles to false if that motion matters."
             )
-        elif std < NEAR_ZERO_STD:
+        elif std < NEAR_ZERO_STD or narrow:
+            what = f"std {std:.3g}: it barely moves in the data"
+            if std >= NEAR_ZERO_STD:
+                issue, value = "flat_quantiles", one("q01", i)
+                what = f"q01 {value:.6g} and q99 {one('q99', i):.6g}, next to no range"
             text = (
-                f"{name} has std {std:.3g}: it barely moves in the data. GR00T stretches that tiny "
+                f"{name} has {what}. GR00T stretches that tiny "
                 "range over -1 to 1, so noise reads as full motion, and at inference a value just "
                 "outside it is clipped to the end (N1.6 and later) or becomes huge (N1.5). Record "
                 "data where it moves, or drop the dimension."

@@ -195,3 +195,20 @@ def test_a_download_cut_at_a_line_end_is_not_a_shorter_dataset(monkeypatch, caps
     monkeypatch.setattr(dataset_stats.urllib.request, "urlopen", fake)
     assert main(["check-demos", "owner/old", "--stats-only"]) == 2
     assert "episodes_stats.jsonl" in capsys.readouterr().err
+
+
+def test_a_negative_std_is_refused_not_squared_away(tmp_path, capsys):
+    row = {"mean": [0.0], "std": [-0.5], "min": [-1.0], "max": [1.0], "count": [9]}
+    lines = [json.dumps({"stats": {"action": row}})] * 2
+    assert main(["check-demos", _folder(tmp_path, lines, _info(dims=1)), "--stats-only"]) == 2
+    err = capsys.readouterr().err
+    assert "line 1" in err and "negative" in err
+
+
+def test_stats_for_only_some_episodes_are_not_called_clean(monkeypatch, tmp_path):
+    lines = _lines(_episodes(np.random.default_rng(9)))
+    info = _info(total_episodes=12)
+    _hub(monkeypatch, {"info.json": info, "episodes_stats.jsonl": "\n".join(lines)})
+    for root in ("owner/old", _folder(tmp_path, lines, info)):
+        (f,) = audit_path(root)[1]
+        assert f["issue"] == "partial_stats" and "5 of the 12 episodes" in f["text"]

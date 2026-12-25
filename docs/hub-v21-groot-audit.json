@@ -150,11 +150,11 @@
     "percent": 8.9,
     "ci95": [4.9, 15.7]
    },
-   "motion lost between equal percentiles": {
-    "k": 3,
+   "motion hidden by equal percentiles": {
+    "k": 4,
     "n": 112,
-    "percent": 2.7,
-    "ci95": [0.9, 7.6]
+    "percent": 3.6,
+    "ci95": [1.4, 8.8]
    },
    "missing_stats": {
     "k": 2,

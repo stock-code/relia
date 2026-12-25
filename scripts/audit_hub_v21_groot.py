@@ -51,8 +51,8 @@ REASONS = [
 KINDS = {
     ("near_zero_std", True): "action that never or barely moves",
     ("near_zero_std", False): "state that never or barely moves",
-    ("flat_quantiles", True): "motion lost between equal percentiles",
-    ("flat_quantiles", False): "motion lost between equal percentiles",
+    ("flat_quantiles", True): "motion hidden by equal percentiles",
+    ("flat_quantiles", False): "motion hidden by equal percentiles",
 }
 
 

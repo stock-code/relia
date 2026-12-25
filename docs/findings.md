@@ -568,7 +568,7 @@ Among the datasets whose stats could be read (a dataset can be in several rows):
 |---|---|---|
 | Action dimension that never or barely moves (fine if it should stay still) | 52 (16%, 12-20%) | 55 (49%, 40-58%) |
 | State dimension that never (GR00T: barely) moves | 58 (18%, 14-22%) | 10 (9%, 5-16%) |
-| Motion lost between equal 1st and 99th percentiles | not stored in v2.1 | 3 (3%, 1-8%) |
+| Motion hidden by equal, or nearly equal, 1st and 99th percentiles | not stored in v2.1 | 4 (4%, 1-9%) |
 | Feature names that don't match the values | 15 (5%, 3-7%) | not checked |
 | Anything | 82 (25%, 21-30%) | 59 (53%, 44-62%) |
 

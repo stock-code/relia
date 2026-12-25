@@ -209,3 +209,8 @@ def test_names_are_checked_only_where_lerobot_uses_them():
                          for k in ("state", "actions")}}  # fmt: skip
     st = {"mean": [0.0] * 7, "std": [0.5] * 7, "min": [-1.0] * 7, "max": [1.0] * 7}
     assert audit(info, {"state": st, "actions": st}) == []
+
+
+def test_a_groot_percentile_range_next_to_nothing_is_still_flagged():
+    (f,) = _groot(state_q01=[-0.9, -0.9, 0.3], state_q99=[0.9, 0.9, 0.30005])
+    assert f["issue"] == "flat_quantiles" and "clip" in f["text"] and "constant" not in f["text"]
