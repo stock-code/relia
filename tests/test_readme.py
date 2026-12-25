@@ -207,6 +207,8 @@ def test_the_newer_checks_are_shown_next_to_the_job_they_belong_to():
         assert text in validate, text
     protect = _part("### 2. Protect")
     assert "not yet been tried with a real camera" in protect.split("--sim-ref")[1]
+    # on a snapshot of a photo, --sim-ref only turns the light check off: always show the render
+    assert "relia guard --ref-image <render> --live-image <camera photo> --sim-ref" in protect
 
 
 def test_the_browser_tools_come_before_the_install():

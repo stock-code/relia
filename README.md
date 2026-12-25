@@ -114,9 +114,12 @@ relia guard --ref setup --calibration <calibration file> --capture 0 -- <command
 ```
 
 LeRobot keeps the calibration file in
-`~/.cache/huggingface/lerobot/calibration/robots/<robot type>/<robot id>.json`. For a policy trained
-in simulation, `--sim-ref` compares the camera with a render instead; it has not yet been tried with
-a real camera against its own simulator.
+`~/.cache/huggingface/lerobot/calibration/robots/<robot type>/<robot id>.json`.
+
+For a policy trained in simulation,
+`relia guard --ref-image <render> --live-image <camera photo> --sim-ref` checks that the camera
+sits where the simulator's does. It ignores light, colour and texture, and has not yet been tried
+with a real camera against its own simulator.
 
 More: the
 [real-robot commands](https://github.com/stock-code/relia/blob/main/docs/commands.md#real-robot-so-101) and the
