@@ -23,11 +23,10 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
+from relia.core.install import install_hint
+
 TOLERANCE = 2  # frames; a clean stream-copied cut can carry this many from B-frame reordering
-NEEDS = (
-    "it needs ffprobe on the PATH (it comes with ffmpeg) or OpenCV: "
-    'pip install "relia-robotics[camera]"'
-)
+NEEDS = "it needs ffprobe on the PATH (it comes with ffmpeg) or OpenCV: "
 FIX = (
     "Extra frames usually come from a cut made with `ffmpeg -ss START -i SRC ... -c copy`: it "
     "starts at the keyframe before the episode, so the extra frames come first and every image is "
@@ -150,8 +149,8 @@ def _clips_v3(root: Path, info: dict, cams: list[str]) -> list[dict]:
         import pyarrow.parquet as pq
     except ImportError:
         raise ValueError(
-            "a LeRobot v3.0 dataset keeps its episode table in parquet: this needs pyarrow "
-            '(pip install pyarrow, or it comes with "relia-robotics[sim]")'
+            "a LeRobot v3.0 dataset keeps its episode table in parquet: this needs pyarrow: "
+            + install_hint(lib="pyarrow")
         ) from None
     fields = ("chunk_index", "file_index", "from_timestamp", "to_timestamp")
     want = ["episode_index", "length", *(f"videos/{c}/{f}" for c in cams for f in fields)]
@@ -202,7 +201,7 @@ def check(root: str | Path) -> dict:
         raise ValueError("this dataset lists no episodes")
     tool, probe = prober()
     if tool is None and major < 3:
-        raise ValueError(NEEDS)
+        raise ValueError(NEEDS + install_hint("camera"))
 
     paths = list(dict.fromkeys(c["path"] for c in clips))
     seconds: dict[Path, float | None] = {}
@@ -259,7 +258,8 @@ def lines(d: dict) -> list[str]:
     elif not n:
         out = [f"Videos: none of the {len(d['unreadable'])} videos could be read."]
     elif d["tool"] is None:
-        out = [f"Videos: not checked ({NEEDS}). The episode table gives each of the {n} episodes "
+        out = [f"Videos: not checked ({NEEDS}{install_hint('camera')}). "
+               f"The episode table gives each of the {n} episodes "
                "the length of its rows."]  # fmt: skip
     else:
         where = "in the videos that could be read" if d["unreadable"] else "on every camera"
@@ -285,7 +285,10 @@ def lines(d: dict) -> list[str]:
     if d["too_long"]:
         out.append(FIX)
     if k and d["tool"] is None:
-        out.append(f"The video files were not measured, only the episode table: {NEEDS}")
+        out.append(
+            "The video files were not measured, only the episode table: "
+            f"{NEEDS}{install_hint('camera')}"
+        )
     if n and not k:
         out.append("Not checked: a shift that leaves a video's length unchanged.")
     return out

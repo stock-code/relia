@@ -7,7 +7,6 @@ import re
 
 from relia.checks.calibration import check_file
 from relia.checks.camera import (
-    CAMERA_EXTRA,
     FROZEN_RUN,
     grab_stream,
     read_frame,
@@ -15,6 +14,7 @@ from relia.checks.camera import (
     write_image,
 )
 from relia.checks.robot_check import report_policies
+from relia.core.install import install_hint
 
 
 def run_checks(args) -> list[dict]:
@@ -205,7 +205,7 @@ def _grab(source: str, size: tuple[int, int] | None = None):
     try:
         frame, stats = grab_stream(str(source), size)
     except ModuleNotFoundError:
-        raise ValueError(f"--capture needs OpenCV: {CAMERA_EXTRA}") from None
+        raise ValueError(f"--capture needs OpenCV: {install_hint('camera')}") from None
     return frame, (None if Path(source).is_file() else stats)
 
 
