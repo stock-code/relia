@@ -176,9 +176,11 @@ Or skip installing: paste a `lerobot-eval` command into
 [reliarobotics.com/preflight](https://reliarobotics.com/preflight/) to catch setup mistakes before
 the run (it reads the checkpoint's `config.json` from the Hugging Face Hub), drop a `lerobot-eval`
 results file into [reliarobotics.com/check](https://reliarobotics.com/check/), audit a dataset's
-normalization stats at [reliarobotics.com/audit](https://reliarobotics.com/audit/), work out how
-many trials a comparison needs with the [calculator](https://reliarobotics.com/calculator/), or
-open the [sample report](https://reliarobotics.com/demo/report).
+normalization stats at [reliarobotics.com/audit](https://reliarobotics.com/audit/), see whether
+the checkpoint that wins in simulation also wins on the real robot at
+[reliarobotics.com/transfer](https://reliarobotics.com/transfer/), work out how many trials a
+comparison needs with the [calculator](https://reliarobotics.com/calculator/), or open the
+[sample report](https://reliarobotics.com/demo/report).
 
 ## Documentation
 
