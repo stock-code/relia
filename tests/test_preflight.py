@@ -137,6 +137,29 @@ def test_xvla_on_libero_needs_absolute_control():
     assert "0/100" in mode.text and "--env.control_mode=absolute" in mode.text
 
 
+def test_an_xvla_trained_on_plain_libero_actions_is_not_sent_to_absolute_control():
+    # bensturgis/xvla-libero-07: 7 action numbers and 8 state numbers, trained on relative actions
+    config = {
+        **XVLA_LIBERO,
+        "action_mode": "auto",
+        "input_features": {**XVLA_LIBERO["input_features"], "observation.state": {"shape": [8]}},
+        "output_features": {"action": {"shape": [7]}},
+    }
+    for flags in ([], ["--env.control_mode=absolute"]):
+        w = preflight([*XVLA, *flags], config)
+        assert ids(w) == {"control"}
+        assert "--env.control_mode=absolute." not in w[0].text and "relative" in w[0].text
+        assert "9 state numbers" in w[0].text and "at least 10 action numbers" in w[0].text
+        assert "69/100" in w[0].text and "2/100" in w[0].text
+
+
+@pytest.mark.parametrize("odd", [["action"], "x", {"action": None}, {"action": "x"}, {}, None])
+def test_oddly_shaped_output_features_are_unknown_not_a_crash(odd):
+    assert "#4614" in ids(preflight(LIBERO, {**SMOLVLA_LIBERO, "output_features": odd}))
+    w = preflight(XVLA, {**XVLA_LIBERO, "output_features": odd})
+    assert "--env.control_mode=absolute" in w[0].text
+
+
 def test_the_documented_xvla_command_is_clean():
     # Measured: 468/500 at 360 px with absolute control, the whole 30-step chunk, and the
     # padding camera left empty. None of those may warn.
