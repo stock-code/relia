@@ -78,6 +78,11 @@ def test_front_door_has_the_pypi_badge_and_a_real_demo_screenshot():
     assert "docs/assets/demo-report.png)" in top and "synthetic" in top.lower()
 
 
+def _part(heading):
+    """One heading's text, up to the next heading, on one line."""
+    return " ".join(README.split(f"\n{heading}")[1].split("\n#")[0].split())
+
+
 def _getting_started():
     return README[: README.index("## Documentation")]
 
@@ -89,7 +94,7 @@ def test_the_first_line_says_plainly_what_relia_is():
 
 def test_install_works_on_a_mac_with_homebrew_python():
     # A bare `pip install` into Homebrew's Python is refused (externally managed environment).
-    install = README[README.index("## Install") : README.index("## Try it")]
+    install = README[README.index("## Install") : README.index("## What you can do")]
     assert "uv tool install relia-robotics" in install and "python3 -m venv" in install
 
 
@@ -181,26 +186,76 @@ def test_front_page_names_every_stack_relia_reads():
     assert "relia check-server " in README and "relia-robotics[server]" in README
     for flag in ("--stats", "--markdown"):  # what check-server adds, in its own example
         assert flag in README.split("relia check-server ")[1].split("```")[0], flag
-    status = README.split("## Status")[1].split("##")[0]
     for name in ("vla-evaluation-harness", "IsaacLab-Arena", "lerobot-eval", "inspect-robots"):
-        assert name in status, name
-    item3 = README.split("**3.")[1].split("**4.")[0]
-    assert "norm_stats.json" in item3 and "modality.json" in item3
+        assert name in _part("### 3. Evaluate"), name  # and where the commands are shown
+    validate = _part("### 1. Validate")
+    assert "norm_stats.json" in validate and "modality.json" in validate
 
 
 def test_transfer_is_shown_and_says_what_it_has_not_been_tried_on():
     jobs = README[README.index("## What you can do") : README.index("## Documentation")]
     assert "relia transfer --pair old=<old sim results>:<old robot results>" in jobs
-    assert "only run on simulator results" in jobs
+    assert "only run on simulator results" in " ".join(jobs.split())
 
 
 def test_the_newer_checks_are_shown_next_to_the_job_they_belong_to():
-    item3 = README.split("**3.")[1].split("**Check a policy server")[0]
-    assert "relia check-demos <dataset folder> --videos-only" in item3
+    validate = _part("### 1. Validate")
+    assert "check-demos <dataset folder> --videos-only" in validate
     # a plain `pip install pyarrow` doesn't reach a relia installed as a uv tool
-    assert 'uv tool install "relia-robotics[camera]" --with pyarrow' in item3
-    server = README.split("**Check a policy server")[1].split("**4.")[0]
-    for text in ("--concurrency 4", "--max-boundary-jump", "real GR00T or OpenPI model"):
-        assert text in " ".join(server.split()), text
-    robot = " ".join(README.split("**4.")[1].split("**5.")[0].split())
-    assert "--sim-ref" in robot and "not yet" in robot.split("--sim-ref")[1][:400]
+    assert 'uv tool install "relia-robotics[camera]" --with pyarrow' in validate
+    for text in ("--concurrency 4", "--max-boundary-jump", "not yet tried on a real GR00T"):
+        assert text in validate, text
+    protect = _part("### 2. Protect")
+    assert "not yet been tried with a real camera" in protect.split("--sim-ref")[1]
+    # on a snapshot of a photo, --sim-ref only turns the light check off: always show the render
+    assert "relia guard --ref-image <render> --live-image <camera photo> --sim-ref" in protect
+
+
+def test_the_browser_tools_come_before_the_install():
+    top = README[: README.index("## Install")]
+    table = [
+        x for x in top.splitlines() if x.startswith("| ") and "https://reliarobotics.com/" in x
+    ]
+    tools = re.findall(r"https://reliarobotics\.com/(\w+)/\)", "\n".join(table))
+    assert tools == ["audit", "preflight", "check", "transfer", "calculator"]
+
+
+def test_the_jobs_follow_the_workflow_picture():
+    jobs = [README.index(f"\n### {n}") for n in ("1. Validate", "2. Protect", "3. Evaluate")]
+    assert jobs == sorted(jobs)
+    svg = (ROOT / "docs/assets/workflow.svg").read_text()
+    raw = "https://raw.githubusercontent.com/stock-code/relia/main/docs/assets/workflow.svg"
+    assert raw in README[: README.index("## Install")]
+    assert "<title" in svg and "<desc" in svg and "<script" not in svg and len(svg) < 10_000
+    from relia.cli import HELP_GROUPS
+
+    known = {c for _, names in HELP_GROUPS for c in names}
+    drawn = {
+        w for t in re.findall(r"monospace\"[^>]*>([^<]+)<", svg) for w in re.findall(r"[a-z-]+", t)
+    }
+    assert drawn and drawn <= known, drawn - known
+
+
+def test_the_readme_stays_short_enough_to_skim():
+    prose = re.sub(r"\]\([^)]*\)", "]", README)
+    assert len(prose.split()) < 1450, "move detail to docs/commands.md"
+
+
+def test_hub_numbers_match_the_committed_audits():
+    import json
+
+    data = json.loads((ROOT / "docs/hub-checkpoint-audit.json").read_text())
+    trap = data["benchmark"]["envs"]["libero"]["runs_with_a_known_trap"]
+    assert f"{trap['k']} of {trap['n']} random public LIBERO checkpoints" in README
+    hub = json.loads((ROOT / "docs/hub-dataset-audit.json").read_text())["random"]
+    std = hub["by_issue"]["impossible_camera_std"]
+    assert f"{std['k']} of {std['n']} random public LeRobot datasets" in README
+    findings = " ".join((ROOT / "docs/findings.md").read_text().split())
+    assert "0.1.8 warned about a state in 46; 33 of those warnings were wrong" in findings
+    assert "33 of its 46 warnings" in README
+
+
+def test_the_install_says_that_extras_go_in_one_command():
+    # `uv tool install` replaces the tool's environment: camera, then server, leaves only server.
+    install = " ".join(README[README.index("## Install") : README.index("## What you can")].split())
+    assert 'uv tool install "relia-robotics[camera,server]"' in install and "replaces" in install
