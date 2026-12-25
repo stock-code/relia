@@ -126,10 +126,10 @@ relia check-demos lerobot/svla_so101_pickplace --stats-only
 `--videos-only` checks a dataset folder on your disk instead: is each episode's video as long as
 its rows? Cutting a v3.0 dataset into v2.1 episodes with `ffmpeg -ss ... -c copy` can leave every
 image late against the robot's actions, and training gives no error. It can't find a shift that
-keeps the video's length. It needs `ffprobe` or `relia-robotics[camera]`, and `pyarrow` for a
-v3.0 dataset:
+keeps the video's length. It needs two libraries (OpenCV, and pyarrow for v3.0 datasets):
 
 ```bash
+uv tool install "relia-robotics[camera]" --with pyarrow
 relia check-demos <dataset folder> --videos-only
 ```
 

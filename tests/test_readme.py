@@ -197,7 +197,8 @@ def test_transfer_is_shown_and_says_what_it_has_not_been_tried_on():
 def test_the_newer_checks_are_shown_next_to_the_job_they_belong_to():
     item3 = README.split("**3.")[1].split("**Check a policy server")[0]
     assert "relia check-demos <dataset folder> --videos-only" in item3
-    assert "pyarrow" in item3 and "relia-robotics[camera]" in item3  # what it needs
+    # a plain `pip install pyarrow` doesn't reach a relia installed as a uv tool
+    assert 'uv tool install "relia-robotics[camera]" --with pyarrow' in item3
     server = README.split("**Check a policy server")[1].split("**4.")[0]
     for text in ("--concurrency 4", "--max-boundary-jump", "real GR00T or OpenPI model"):
         assert text in " ".join(server.split()), text
