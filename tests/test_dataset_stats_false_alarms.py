@@ -135,3 +135,82 @@ def test_equal_quantiles_no_longer_cite_an_unrelated_issue():
     info, stats = _add("observation.x", [1.0], q01=[3.0], q99=[3.0])
     (f,) = audit(info, stats)
     assert f["issue"] == "flat_quantiles" and "#5716" not in f["text"]
+
+
+# GR00T (finding 20): its normalizers mask a dimension whose range is zero (N1 to N1.7 and main,
+# normalize_values_minmax and Normalizer), so nothing is ever divided by it.
+
+
+def _groot(**changes):
+    """audit_groot on one state and one action part of 3 dimensions; CHANGES replace fields as
+    state_std=[...], action_min=[...] and so on."""
+    fields = {"mean": 0.0, "std": 0.5, "min": -1.0, "max": 1.0, "q01": -0.9, "q99": 0.9}
+    stats = {c: {f: [v] * 3 for f, v in fields.items()} for c in ("observation.state", "action")}
+    for key, v in changes.items():
+        kind, field = key.split("_")
+        stats["observation.state" if kind == "state" else kind][field] = v
+    modality = {k: {"arm": {"start": 0, "end": 3}} for k in ("state", "action")}
+    return audit_groot(stats, modality)
+
+
+def _still(kind, value=0.3, std=0.0):
+    ends = {f"{kind}_{f}": [v, v, value] for f, v in
+            (("min", -1.0), ("q01", -0.9), ("max", 1.0), ("q99", 0.9))}  # fmt: skip
+    return {**ends, f"{kind}_std": [0.5, 0.5, std]}
+
+
+def test_a_groot_state_that_never_moves_is_no_trap():
+    assert _groot(**_still("state")) == []
+    # the same value every frame, with a std of rounding error, as a running sum leaves it
+    assert _groot(**_still("state", std=2.4e-8)) == []
+
+
+def test_a_groot_action_that_never_moves_says_the_policy_cannot_move_it():
+    (f,) = _groot(**_still("action"))
+    assert (f["issue"], f["name"]) == ("near_zero_std", "action.arm[2]")
+    assert "can't move it" in f["text"] and "Fine if it should stay still" in f["text"]
+    assert "huge" not in f["text"] and "divides" not in f["text"]
+
+
+def test_a_groot_dimension_that_barely_moves_is_still_flagged():
+    for kind in ("state", "action"):
+        (f,) = _groot(**{f"{kind}_std": [0.5, 0.5, 2e-6], f"{kind}_min": [-1.0, -1.0, 0.3],
+                         f"{kind}_max": [1.0, 1.0, 0.30001], f"{kind}_q01": [-0.9, -0.9, 0.3],
+                         f"{kind}_q99": [0.9, 0.9, 0.30001]})  # fmt: skip
+        assert f["issue"] == "near_zero_std" and "clip" in f["text"], f
+
+
+def test_a_groot_dimension_that_moves_in_few_frames_is_lost_by_percentiles():
+    for kind, says in (("state", "never sees it move"), ("action", "can't make")):
+        (f,) = _groot(**{f"{kind}_q01": [-0.9, -0.9, 0.3], f"{kind}_q99": [0.9, 0.9, 0.3]})
+        assert f["issue"] == "flat_quantiles" and says in f["text"], f
+        assert "huge" not in f["text"] and "from -1 to 1" in f["text"]
+    st = {"mean": [0.0], "std": [0.5], "q01": [0.3], "q99": [0.3]}  # no min or max stored
+    stats = {"observation.state": st, "action": {"mean": [0.0], "std": [0.5]}}
+    one = {k: {"arm": {"start": 0, "end": 1}} for k in ("state", "action")}
+    (f,) = audit_groot(stats, one)
+    assert f["issue"] == "flat_quantiles" and "goes from" not in f["text"]
+
+
+def test_names_nested_one_level_still_name_every_value():
+    # Unitree's converter writes names as [["kLeftShoulderPitch", ...]]
+    info = {"features": {"action": {"dtype": "float32", "shape": [3], "names": [["a", "b", "c"]]}}}
+    stats = {"action": {"mean": [0.0] * 3, "std": [0.5, 0.5, 0.0], "min": [-1.0] * 3,
+                        "max": [1.0] * 3}}  # fmt: skip
+    (f,) = audit(info, stats)
+    assert (f["issue"], f["name"]) == ("near_zero_std", "c")
+    info["features"]["action"]["names"] = [["a", "b"]]
+    assert "bad_names" in {f["issue"] for f in audit(info, stats)}
+
+
+def test_names_are_checked_only_where_lerobot_uses_them():
+    # OpenPI's example converter calls its columns state and actions, one name for the vector
+    info = {"features": {k: {"dtype": "float32", "shape": [7], "names": [k]}
+                         for k in ("state", "actions")}}  # fmt: skip
+    st = {"mean": [0.0] * 7, "std": [0.5] * 7, "min": [-1.0] * 7, "max": [1.0] * 7}
+    assert audit(info, {"state": st, "actions": st}) == []
+
+
+def test_a_groot_percentile_range_next_to_nothing_is_still_flagged():
+    (f,) = _groot(state_q01=[-0.9, -0.9, 0.3], state_q99=[0.9, 0.9, 0.30005])
+    assert f["issue"] == "flat_quantiles" and "clip" in f["text"] and "constant" not in f["text"]

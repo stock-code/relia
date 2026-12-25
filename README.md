@@ -116,7 +116,7 @@ For that command it finds two problems, each with the flag that fixes it. In CI,
 
 **3. Check a dataset before you train.** Reads only the dataset's metadata, from the Hugging
 Face Hub or a local folder, and flags known problems such as a feature that never varies. It
-reads a LeRobot dataset, an OpenPI `norm_stats.json`, or an Isaac-GR00T `meta/stats.json` +
+reads a LeRobot dataset (v2.1 too), an OpenPI `norm_stats.json`, or an Isaac-GR00T `meta/stats.json` +
 `meta/modality.json`:
 
 ```bash
