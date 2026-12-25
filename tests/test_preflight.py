@@ -149,8 +149,15 @@ def test_an_xvla_trained_on_plain_libero_actions_is_not_sent_to_absolute_control
         w = preflight([*XVLA, *flags], config)
         assert ids(w) == {"control"}
         assert "--env.control_mode=absolute." not in w[0].text and "relative" in w[0].text
-        assert "9" in w[0].text and "shape mismatch" in w[0].text
+        assert "9 state numbers" in w[0].text and "at least 10 action numbers" in w[0].text
         assert "69/100" in w[0].text and "2/100" in w[0].text
+
+
+@pytest.mark.parametrize("odd", [["action"], "x", {"action": None}, {"action": "x"}, {}, None])
+def test_oddly_shaped_output_features_are_unknown_not_a_crash(odd):
+    assert "#4614" in ids(preflight(LIBERO, {**SMOLVLA_LIBERO, "output_features": odd}))
+    w = preflight(XVLA, {**XVLA_LIBERO, "output_features": odd})
+    assert "--env.control_mode=absolute" in w[0].text
 
 
 def test_the_documented_xvla_command_is_clean():

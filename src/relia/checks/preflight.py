@@ -222,6 +222,13 @@ def _interval_half_width(n: int, p: float = 0.8) -> float:
     return 1.96 * math.sqrt(p * (1 - p) / n) * 100
 
 
+def _action_shape(config: dict) -> list | None:
+    """The action shape the checkpoint declares, or None when it can't be read."""
+    out = config.get("output_features")
+    action = out.get("action") if isinstance(out, dict) else None
+    return action.get("shape") if isinstance(action, dict) else None
+
+
 def preflight(cmd: list[str], config: dict) -> list[Warning_]:
     """Warnings for one lerobot-eval command and its checkpoint config."""
     args = parse(cmd)
@@ -369,15 +376,14 @@ def preflight(cmd: list[str], config: dict) -> list[Warning_]:
                 "Pass --policy.n_action_steps=10.",
             )
         )
-    action = ((config.get("output_features") or {}).get("action") or {}).get("shape")
-    if ptype == "xvla" and env == "libero" and action == [7]:
+    if ptype == "xvla" and env == "libero" and _action_shape(config) == [7]:
         out.append(
             Warning_(
                 "control",
                 "this X-VLA predicts LIBERO's own 7 action numbers, not the 20 of "
-                "lerobot/xvla-libero. lerobot 0.7.1 gives every X-VLA on LIBERO 9 state numbers, "
-                "so it stops with a shape mismatch if the checkpoint declares 8, and no flag "
-                "changes that. LIBERO's datasets store relative actions, so keep the env's "
+                "lerobot/xvla-libero. lerobot 0.7.1 stops on it: its X-VLA step for LIBERO sends "
+                "9 state numbers and wants at least 10 action numbers, and no flag switches that "
+                "step off. LIBERO's datasets store relative actions, so keep the env's "
                 "default, relative control: with lerobot's X-VLA step switched off, "
                 "bensturgis/xvla-libero-07 scored 69/100 that way on libero_spatial, and 2/100 "
                 "on the same starting states with absolute control.",

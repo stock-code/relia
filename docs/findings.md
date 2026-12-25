@@ -631,11 +631,11 @@ random within each kind of trap (seed 0), before any score was seen, at the comm
   that checkpoint's 20, and its saved action range is that of the relative actions in LIBERO's datasets. We
   wrote down before running it that relative control should win. It did: **69/100 against 2/100**, paired
   +67 (+56 to +75). `relia check-eval` now tells such a checkpoint to stay relative.
-- **That X-VLA is not a result of the plain command,** which stops: lerobot 0.7.1 gives every X-VLA on LIBERO
-  9 state numbers and this one declares 8. We ran a copy in float32 with lerobot's X-VLA step for LIBERO
-  switched off, and with the vision model's sizes, missing from its config, taken from `lerobot/xvla-libero`.
-  Two more of the 118 (`bensturgis/xvla-libero-05` and `-09`) declare the same 7 and 8 and got the same
-  wrong advice; they were not run.
+- **That X-VLA is not a result of the plain command,** which stops: lerobot 0.7.1's X-VLA step for LIBERO
+  sends 9 state numbers, where this one declares 8, and wants at least 10 action numbers. We ran a copy in
+  float32 with that step switched off, and with the vision model's sizes, missing from its config, taken
+  from `lerobot/xvla-libero`. Two more of the 118 (`bensturgis/xvla-libero-05` and `-09`) declare the same 7
+  and 8 and got the same wrong advice; they were not run.
 - **The fourth can't run at all:** `JunnDooChoi/slurm_smolvla_ufos_state8_f256_libero_260625` has a field and a
   state layer lerobot doesn't have.
 - `vlasil` was loaded without first downloading its base model (`--policy.load_vlm_weights=false`), the same in
