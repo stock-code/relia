@@ -14,7 +14,7 @@ _MOVED = {
     "core": "stats taxonomy rank store setup axes ui report review gate drift envelope demo "
     "importer check inspect_plugin cards transfer",
     "checks": "preflight robot_check calibration view_check camera guard demos dataset_stats "
-    "server_check video_check sim_view",
+    "server_check server_load video_check sim_view",
     "sim": "so101_sim so101_demo fastsim perturb run pose clips scripted",
     "robot": "lerobot_robot migrate",
     "races": "race race_eval real pick verify",

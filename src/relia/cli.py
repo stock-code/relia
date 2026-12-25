@@ -2145,6 +2145,15 @@ def cmd_check_server(args) -> int:
             raise ValueError("--stats-margin must be 0 or more")
         if isinstance(obs, list) and args.n is not None:
             raise ValueError("--n doesn't go with a list of observations: each is sent once")
+        from relia.checks.server_load import MAX_CLIENTS
+
+        if not 1 <= args.concurrency <= MAX_CLIENTS:
+            raise ValueError(f"--concurrency must be 1 to {MAX_CLIENTS} clients")
+        if args.stagger_ms is not None:
+            if args.concurrency == 1:
+                raise ValueError("--stagger-ms spaces several clients: add --concurrency N")
+            if not 0 <= args.stagger_ms <= args.timeout * 1000:
+                raise ValueError("--stagger-ms must be 0 or more, and under --timeout")
         if args.max_boundary_jump is not None:
             if not args.max_boundary_jump > 0:
                 raise ValueError("--max-boundary-jump must be above 0")
@@ -2157,7 +2166,8 @@ def cmd_check_server(args) -> int:
             args.url, n=n, warmup=args.warmup, obs=obs, timeout=args.timeout,
             deadline_ms=deadline, sensitivity=not args.no_sensitivity, bounds=bounds,
             margin=args.stats_margin, wait=args.wait, fps=args.fps, chunk_size=args.chunk_size,
-            max_jump=args.max_boundary_jump,
+            max_jump=args.max_boundary_jump, clients=args.concurrency,
+            stagger_ms=args.stagger_ms or 0.0,
         )  # fmt: skip
     except server_check.ServerError as exc:
         return bad(server_check.failure(args.url, exc, obs))
@@ -3133,6 +3143,20 @@ def main(argv: list[str] | None = None) -> int:
         "images); without it relia sends a small synthetic one. Each call nudges its numbers. Or a "
         "list of consecutive observations from one episode, spaced by the actions the robot plays "
         "per chunk: each is sent once, unchanged, and the jumps between chunks are measured",
+    )
+    cs.add_argument(
+        "--concurrency",
+        type=int,
+        default=1,
+        metavar="N",
+        help="after the calls from one client, let N clients ask at once, as several robots on one "
+        "server do: late replies, errors, and replies that belong to another request (default 1)",
+    )
+    cs.add_argument(
+        "--stagger-ms",
+        type=float,
+        metavar="MS",
+        help="--concurrency: each client sends this long after the one before (default: together)",
     )
     cs.add_argument(
         "--max-boundary-jump",
