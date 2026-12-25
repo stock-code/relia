@@ -163,8 +163,9 @@ More: [comparing, ranking and gating](https://github.com/stock-code/relia/blob/m
 
 - 84 of 170 random public LeRobot datasets with readable stats store a camera std that can't be
   right (49%, 95% interval 42 to 57%).
-- 25 of 118 random public LIBERO checkpoints run under the plain `lerobot-eval` command with a known
-  setup trap and no error (21%, 15 to 29%). Read from their configs; none was run.
+- 17 of 118 random public LIBERO checkpoints run under the plain `lerobot-eval` command with a known
+  setup trap and no error (14%, 9 to 22%). lerobot stops with an error on 74 more. Read from their
+  configs. We first said 25: relia had missed most of the ones lerobot refuses.
 - relia was wrong too: in a random sample of GR00T datasets, 33 of its 46 warnings about a still
   state were false (72%, 57 to 83%). Fixed.
 

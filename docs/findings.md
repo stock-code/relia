@@ -499,11 +499,11 @@ Not checked: the videos and episodes themselves, beyond the five cameras above; 
 was trained on these stats or did worse for it; datasets without the `LeRobot` tag; gated ones; and
 the 75 random datasets with no `stats.json`.
 
-## 19. The plain LIBERO eval command hits a known trap, with no error, on about one public LIBERO checkpoint in five
+## 19. The plain LIBERO eval command hits a known trap, with no error, on about one public LIBERO checkpoint in seven
 On 24 December 2026 (UTC) the Hugging Face Hub listed 33,838 public models tagged `lerobot`. We read the
 `config.json` of 400: the 100 most downloaded, 100 drawn at random from the rest, and 200 more drawn at
 random from the models whose card names a simulated benchmark dataset (LIBERO, PushT, ALOHA sim or
-Meta-World; 1,677 models). No weights were loaded and nothing was run. The script is
+Meta-World; 1,677 models). The counts come from the configs alone, without weights. The script is
 `scripts/audit_hub_checkpoints.py`; the counts, ids and commits are in `docs/hub-checkpoint-audit.json`.
 Of the 400, 376 had a policy config we could read; 10 had no `config.json`, 7 were gated and 7 held
 another kind of config.
@@ -513,28 +513,35 @@ What happens with nothing but `lerobot-eval --policy.path=<id> --env.type=libero
 
 | LIBERO checkpoints (n=118) | |
 |---|---|
-| lerobot stops with an error first (mostly camera names that don't match) | 31 (26%, 19-35%) |
-| **It runs and prints a number, with a known trap** | **25 (21%, 15-29%)** |
-| It runs, with no trap relia knows | 62 (53%, 44-61%) |
+| lerobot stops with an error first | 74 (63%, 54-71%) |
+| **It runs and prints a number, with a known trap** | **17 (14%, 9-22%)** |
+| It runs, with no trap relia knows | 27 (23%, 16-31%) |
 
+- **Corrected on 25 December 2026.** We first published 25 with a trap (21%), 31 that stop and 62 with
+  no trap. The script checked camera names and state sizes, and missed that lerobot also refuses a
+  policy type or a config field it doesn't have. Found when two of the 25 were run and stopped.
+- **Why the 74 stop:** 29 are policy types lerobot 0.7.1 doesn't have and 26 use config fields it
+  doesn't have (both usual for someone's own fork), 17 ask for cameras or a state size the env doesn't
+  give, 1 is GR00T N1.5, which lerobot removed, and 1 has a tokenizer with custom code.
+- **Of the 44 that run, 17 hit a trap (39%, 26-53%).** All 17 are SmolVLA.
 - **The silent traps** (a checkpoint can have two): SmolVLA trained on 256x256 images while the env
-  renders 360x360, 22 (lerobot #5185); SmolVLA playing its whole 50-step chunk, 15 (#4614);
-  X-VLA without absolute control, 3.
+  renders 360x360, 17 (lerobot #5185); SmolVLA playing its whole 50-step chunk, 12 (#4614).
 - **What they cost is measured on other checkpoints, not on these.** The whole chunk cost
   `lerobot/smolvla_libero` 19 points on libero_object (finding 7), and X-VLA scored 0/100 without
   absolute control (finding 8). The image size is less clear: 0/20 against 6/20 on one checkpoint, 2
   points or less over 400 paired episodes on another.
-- **Every SmolVLA checkpoint for LIBERO was affected**: all 38 were trained on 256x256 images.
-- **PushT and ALOHA were clean:** 0 of 61 (0-6%) and 0 of 13 (0-23%) hit a known trap. relia knows
-  fewer traps there, so this says less than it seems to.
-- **It repeats.** A second draw of 500 (seed 1) had 303 readable LIBERO checkpoints: 71 run with a known
-  trap (23%, 19-29%) and 104 stop with an error (34%, 29-40%).
+- **Every SmolVLA checkpoint for LIBERO was affected**: all 38 were trained on 256x256 images. The plain
+  command stops on 21 and runs into a trap on the other 17.
+- **No known trap on PushT or ALOHA:** 0 of 61 (0-6%) and 0 of 13 (0-23%). lerobot stops on 6 and 3 of
+  them. relia knows fewer traps there, so this says less than it seems to.
+- **It repeats.** A second draw of 500 on 25 December (seed 1) had 316 readable LIBERO checkpoints: 57 run
+  with a known trap (18%, 14-23%) and 191 stop with an error (60%, 55-66%).
 - **In the configs themselves**, whatever they are evaluated on: 78 of the 92 readable random
   checkpoints play their whole action chunk before looking again (85%, 76-91%). That is lerobot's
   default and not always a loss: X-VLA lost nothing to it (finding 8).
-- **Checked against lerobot.** Which checkpoints stop was compared with lerobot 0.7.0's own
-  `validate_checkpoint` on all 193 readable benchmark configs: they agree on 192, and the other one
-  stops later, for custom tokenizer code that needs consent.
+- **Checked against lerobot.** lerobot 0.7.1 itself read all 118 LIBERO configs and ran its
+  `validate_checkpoint` on them: it agrees with the script on 117, and stops on the other one later,
+  for the tokenizer code. For the other simulators only the reading of the config was checked.
 - **relia's own advice was wrong on 11 of these.** Eight checkpoints declare images height first, and
   relia called them "256x3" and told people to render that. Three play an 8-step chunk, and relia told
   them to play 10. Both are fixed and tested, and the numbers here are from the fixed version.
@@ -543,9 +550,10 @@ Try it: [lerobot/smolvla_libero](https://reliarobotics.com/preflight/?cmd=lerobo
 [HuggingFaceVLA/smolvla_libero](https://reliarobotics.com/preflight/?cmd=lerobot-eval%20--policy.path%3DHuggingFaceVLA%2Fsmolvla_libero%20--env.type%3Dlibero) (runs, image size), [lerobot/xvla-libero](https://reliarobotics.com/preflight/?cmd=lerobot-eval%20--policy.path%3Dlerobot%2Fxvla-libero%20--env.type%3Dlibero) (runs, control
 mode), and [lerobot/pi05_libero_finetuned_v044](https://reliarobotics.com/preflight/?cmd=lerobot-eval%20--policy.path%3Dlerobot%2Fpi05_libero_finetuned_v044%20--env.type%3Dlibero) (no known trap).
 
-Not checked: whether any of these checkpoints scores lower for it, since none was run; what their
-authors ran, which may well have had the right flags; models without the tag or whose card names no
-dataset; RoboCasa, and Meta-World beyond one checkpoint.
+Not checked: whether any of these checkpoints scores lower for it; whether the weights of the 44 load,
+since "it runs" is judged from the config; what their authors ran, which may well have had the right
+flags; models without the tag or whose card names no dataset; RoboCasa, and Meta-World beyond one
+checkpoint.
 
 ## 20. About half of public GR00T datasets with readable stats have an action dimension that never or barely moves, and most of relia's GR00T state warnings were wrong
 On 24 December 2026 (UTC) we ran `relia check-demos --stats-only` on two random samples of the
