@@ -123,6 +123,16 @@ reads a LeRobot dataset (v2.1 too), an OpenPI `norm_stats.json`, or an Isaac-GR0
 relia check-demos lerobot/svla_so101_pickplace --stats-only
 ```
 
+`--videos-only` checks a dataset folder on your disk instead: is each episode's video as long as
+its rows? Cutting a v3.0 dataset into v2.1 episodes with `ffmpeg -ss ... -c copy` can leave every
+image late against the robot's actions, and training gives no error. It can't find a shift that
+keeps the video's length. It needs two libraries (OpenCV, and pyarrow for v3.0 datasets):
+
+```bash
+uv tool install "relia-robotics[camera]" --with pyarrow
+relia check-demos <dataset folder> --videos-only
+```
+
 **Check a policy server before a session.** `relia check-server` calls a running server
 (HTTP, OpenPI's websocket or Isaac-GR00T's ZMQ) and fails when its round trip misses the chunk
 deadline, its actions are NaN or change shape, or they fall outside the training data's action
@@ -133,6 +143,11 @@ clients need the `server` extra (`uv tool install "relia-robotics[server]"`):
 relia check-server ws://<host>:8000 --fps 15 --chunk-size 10 \
   --stats lerobot/svla_so101_pickplace --markdown
 ```
+
+If several robots share the server, `--concurrency 4` also asks from 4 clients at once. With a
+list of consecutive observations in `--obs`, relia measures how far the actions jump from one
+chunk to the next, and `--max-boundary-jump` sets a limit. Neither has been tried on a real GR00T
+or OpenPI model yet.
 
 **4. Check the robot hasn't changed since you recorded the demos** (SO-101 or another LeRobot
 arm, plus a camera). Once, right after recording, save
@@ -153,6 +168,11 @@ OpenCV, which the `camera` extra adds:
 ```bash
 uv tool install "relia-robotics[camera]"
 ```
+
+For a policy trained in simulation,
+`relia guard --ref-image <render> --live-image <camera photo> --sim-ref` checks that the camera
+sits where the simulator's does. It compares where things are, not light, colour or texture. It has
+not yet been tried with a real camera against its own simulator.
 
 More: the
 [real-robot commands](https://github.com/stock-code/relia/blob/main/docs/commands.md#real-robot-so-101) and the
