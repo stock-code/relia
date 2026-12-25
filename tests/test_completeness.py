@@ -209,3 +209,26 @@ def test_two_imports_into_one_run_add_up(tmp_path, capsys):
     c = _said(tmp_path / "rows")
     assert c["missing"] == 2 and (c["worst_case"]["k"], c["worst_case"]["n"]) == (4, 6)
     capsys.readouterr()
+
+
+def test_a_job_with_no_success_term_is_left_out_not_missing(tmp_path, capsys):
+    folder = tmp_path / "run"
+    _write(folder / "pick" / "episode_results.jsonl",
+           [_rec(e, i, True, job="pick") for i in range(5) for e in range(4)])  # fmt: skip
+    _write(folder / "reach" / "episode_results.jsonl",
+           [_rec(e, i, None, job="reach") for i in range(5) for e in range(4)])  # fmt: skip
+    eps, notes = load_rows(folder)
+    c = completeness(eps)
+    assert c["missing"] == 0 and c["warnings"] == [] and c["worst_case"] is None, c
+    assert any("20 episodes recorded no success outcome" in n for n in notes)  # but said
+    assert main(["import", str(folder), "--name", "r", "--out", str(tmp_path / "o")]) == 0
+    assert "20 episodes recorded no success outcome" in capsys.readouterr().out
+
+
+def test_a_scene_the_scorer_does_not_apply_to_is_not_missing(tmp_path):
+    f = _log(tmp_path, "a", {"s0": [1.0, 0.0], "s1": [1.0, 1.0]})
+    d = json.loads(f.read_text())
+    d["samples"][1]["epochs"] = [{"efficiency": 0.4}, {"efficiency": 0.9}]  # its own rubric only
+    f.write_text(json.dumps(d))
+    c = _said(f)
+    assert c["episodes"] == 2 and c["missing"] == 0 and c["warnings"] == [], c

@@ -1162,7 +1162,7 @@ def cmd_import(args) -> int:
             f"termination reason; success is {eps[0].setup['scorer']} >= {args.threshold:g}."
         )
     elif source == "isaaclab-arena":
-        for note in other_notes(vla_notes):
+        for note in other_notes(vla_notes, eps):
             print(f"Warning: {note}.")
         print(
             "From IsaacLab-Arena: rows pair with another run by (task, rebuild, rank, env_id, "
@@ -1170,7 +1170,7 @@ def cmd_import(args) -> int:
             "progress.overall_score is the [0, 1] score for compare --metric score."
         )
     elif source == "vla-eval":
-        for note in other_notes(vla_notes):
+        for note in other_notes(vla_notes, eps):
             print(f"Warning: {note}.")
         print(
             "From vla-evaluation-harness: rows pair with another run by (task, episode id); "

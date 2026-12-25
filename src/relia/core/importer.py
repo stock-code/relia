@@ -24,9 +24,10 @@ from pathlib import Path
 from relia.core import store
 from relia.core.axes import ENVS
 from relia.core.check import LANGUAGE_POLICIES
-from relia.core.completeness import UNKNOWN, note_missing
+from relia.core.completeness import UNKNOWN, completeness, note_missing
 
 ABSENT = "missing from the file"
+NO_OUTCOME = "recorded no outcome"
 
 
 def _read(path: Path) -> tuple[dict, dict]:
@@ -213,7 +214,10 @@ def inspect_robots_rows(
         for epoch, scores in enumerate(s["epochs"]):
             value = scores.get(name) if scores else None
             if value is None:  # abstained, or the trial errored
-                lost["got no score" if scores else "ended in an error"] += 1
+                if not scores:
+                    lost["ended in an error"] += 1
+                elif name in scores:  # not there: a scene with rubrics of its own
+                    lost["got no score"] += 1
                 continue
             ok = float(value) >= threshold
             reason = reasons[epoch] if epoch < len(reasons) else None
@@ -634,7 +638,7 @@ def import_isaaclab_arena(
             ok = r.get("success")
             if not isinstance(ok, bool):
                 no_outcome += 1
-                lost.setdefault(task, Counter())["recorded no outcome"] += 1
+                lost.setdefault(task, Counter())[NO_OUTCOME] += 1
                 continue
             progress = r.get("progress") if isinstance(r.get("progress"), dict) else {}
             raw = progress.get("overall_score")
@@ -663,7 +667,10 @@ def import_isaaclab_arena(
     for (task, *_), eps in envs.items():
         lost.setdefault(task, Counter())[ABSENT] += max(eps) + 1 - len(eps)
     for task, why in lost.items():
-        note_missing([e for e in rows if e.task == task] or rows, why)
+        scored = [e for e in rows if e.task == task]
+        if not scored:  # a job with no success term: nothing to miss there, and the note says so
+            why.pop(NO_OUTCOME, None)
+        note_missing(scored or rows, why)
     notes = []
     if no_outcome:
         many = no_outcome != 1
@@ -753,10 +760,15 @@ def run_names(paths: list[Path]) -> list[str]:
     return out
 
 
-def other_notes(notes: list[str]) -> list[str]:
-    """A reader's notes without the ones relia.core.completeness says in full from the rows."""
-    return [n for n in notes if "recorded no success outcome" not in n
-            and not n.startswith("partial run:")]  # fmt: skip
+def other_notes(notes: list[str], rows: list[store.Episode]) -> list[str]:
+    """A reader's notes without the ones relia.core.completeness says in full from its ROWS."""
+    known = completeness(rows)["reasons"].get(NO_OUTCOME)
+
+    def said(note: str) -> bool:
+        same = note.startswith(f"{known} episode") and "recorded no success outcome" in note
+        return same or note.startswith("partial run:")
+
+    return [n for n in notes if not said(n)]
 
 
 def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], list[str]]:
@@ -807,4 +819,4 @@ def load_rows(path: Path, run: str | None = None) -> tuple[list[store.Episode], 
             )
     if not eps:
         raise ValueError(f"no episodes in {path}: did the run finish?")
-    return eps, other_notes(notes)
+    return eps, other_notes(notes, eps)
