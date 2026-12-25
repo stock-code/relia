@@ -24,11 +24,15 @@ Ask what the person has, then run the one that fits.
 |---|---|---|---|
 | Validate | a dataset (Hub id or folder) | `relia check-demos <dataset> --stats-only --json` | a problem in its metadata |
 | Validate | a `lerobot-eval` command | `relia check-eval '<command>' --strict --json` | a known trap (only with `--strict`) |
-| Validate | a running policy server | `relia check-server <url> --fps 30 --chunk-size 50 --json` | too slow, or bad actions |
+| Validate | a running policy server | `relia check-server <url> --fps <control rate> --chunk-size <steps played per reply> --obs <observation.json> --json` | too slow, or bad actions |
 | Protect | an arm, and a setup saved with `--save-ref` | `relia guard --ref <name> --calibration <file> --capture 0 --json` | the calibration or camera changed |
 | Evaluate | results of two policies | `relia compare <a> <b> --json` | not a result, see below |
 | Evaluate | the same, as a CI gate | `relia gate <main> <candidate> --json` | the candidate is clearly worse |
 | Evaluate | sim and real results per checkpoint | `relia transfer --pair <name>=<sim>:<real> --json` | not a result, see below |
+
+For `check-server`, ask for the robot's control rate and how many steps it plays from each reply:
+they set the deadline. Without `--obs`, relia sends a made-up observation, which a real policy
+usually rejects.
 
 Results can be `lerobot-eval` output folders, inspect-robots logs, vla-evaluation-harness
 recordings, IsaacLab-Arena folders, or CSVs with one row per episode. With nothing to check yet,

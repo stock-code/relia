@@ -72,6 +72,12 @@ def test_agents_md_is_right_about_exit_codes():
     assert "`relia:`" in text  # an older command's exit 1 on bad input
 
 
+def test_the_server_deadline_is_the_persons_own():
+    # a fixed --fps and --chunk-size would pass a server that is too slow for their robot
+    row = next(x for x in AGENTS.splitlines() if "relia check-server" in x)
+    assert re.search(r"--fps <[^>]+> --chunk-size <[^>]+> --obs <[^>]+>", row)
+
+
 def test_no_agent_moves_an_arm_on_its_own():
     for text in (AGENTS, _prompt()):
         flat = " ".join(text.split()).lower()
