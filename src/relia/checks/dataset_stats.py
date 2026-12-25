@@ -16,9 +16,9 @@ Three traps that live only in the metadata and break training or rollout without
   q99 - q01;
 - feature names that are a string or don't match the feature's width (#5551), stats whose length
   doesn't match the feature's shape, fewer frames than episodes (#5333);
-- a camera with no stats, a std of zero (every frame the same: a blank or dead camera), or a std
-  its own quantiles rule out: lerobot 0.4.0 to 0.5.1 overflowed uint8 pixels (fixed by #3697 in
-  0.6.0, which leaves the stats already written as they are).
+- a camera with no stats, one that recorded only black, a std of zero (every frame the same: a
+  blank or dead camera), or a std its own quantiles rule out: lerobot 0.4.0 to 0.5.1 overflowed
+  uint8 pixels (fixed by #3697 in 0.6.0, which leaves the stats already written as they are).
 
 Only what lerobot normalizes is held to its normalizer: cameras, observation.* and "action".
 """
@@ -59,6 +59,10 @@ CAMERA_NOTE = (
     "lerobot.scripts.augment_dataset_quantile_stats --repo-id=<owner/name> --overwrite, which "
     "also pushes to the Hub (lerobot-edit-dataset's recompute_stats skips cameras)."
 )
+# The brightest pixel of a camera that saw only black. In 3,662 cameras of 1,080 public datasets
+# (Dec 2026) it is under 0.1 for three, all black, and 0.62 or more for every other. The mean and
+# q99 won't do: a touch sensor is dark until something presses it.
+BLACK_CAMERA_MAX = 0.1
 BLANK_CAMERA_STD = 1e-3  # pixel std in 0..1; real cameras in 12 public sets: 0.009 to 0.31
 QUANTILE = re.compile(r"q\d\d")
 EPISODES = "episodes_stats.jsonl"  # LeRobot v2.1's per-episode stats, under meta/
@@ -304,7 +308,7 @@ def audit(info: dict, stats: dict) -> list[dict]:
     found = _episodes(info)
     for key, spec in features.items():
         if isinstance(spec, dict) and str(spec.get("dtype")) in CAMERA:
-            found.extend(_camera(key, stats.get(key)))
+            found.extend(_camera(key, stats.get(key), _is_depth(spec)))
             continue
         if isinstance(spec, dict):
             found.extend(_dtype(key, str(spec.get("dtype")), stats.get(key)))
@@ -520,7 +524,13 @@ def _impossible_std(st: dict) -> float | None:
     return max(worst, 1e-9) if worst < IMPOSSIBLE_CAMERA_STD else None
 
 
-def _camera(key: str, st) -> list[dict]:
+def _is_depth(spec: dict) -> bool:
+    """lerobot marks a depth map in the feature's video info: near is dark there, not covered."""
+    info = spec.get("info") or spec.get("video_info")
+    return isinstance(info, dict) and info.get("video.is_depth_map") is True
+
+
+def _camera(key: str, st, depth: bool = False) -> list[dict]:
     if not isinstance(st, dict):
         return [{
             "issue": "missing_stats", "feature": key, "name": None, "value": None,
@@ -530,7 +540,18 @@ def _camera(key: str, st) -> list[dict]:
     std = _numbers(st.get("std", []))
     if not all(map(math.isfinite, std)):
         return []  # reported as bad_stats
-    if ratio := _impossible_std(st):
+    ratio = _impossible_std(st)
+    still = bool(std) and max(abs(v) for v in std) < BLANK_CAMERA_STD
+    high = _numbers(st.get("max") or [])
+    black = bool(high) and all(0 <= v < BLACK_CAMERA_MAX for v in high) and not depth
+    if std and black and (ratio or not still):
+        return [{
+            "issue": "black_camera", "feature": key, "name": None, "value": max(high),
+            "text": f"{key} looks black or covered for the whole recording: the brightest pixel "
+            f"in its stats is {max(high):.2g} on a scale of 0 to 1 (std {max(std):.2g}). A policy "
+            "can't learn from it. Watch some of the video before training.",
+        }]  # fmt: skip
+    if ratio:
         return [{
             "issue": "impossible_camera_std", "feature": key, "name": None,
             "value": max(std),
@@ -540,7 +561,7 @@ def _camera(key: str, st) -> list[dict]:
             "lerobot 0.4.0 to 0.5.1 overflowed on camera stds (lerobot #3697), and files written "
             f"then stay wrong. {CAMERA_NOTE}",
         }]  # fmt: skip
-    if std and max(abs(v) for v in std) < BLANK_CAMERA_STD:
+    if still:
         return [{
             "issue": "blank_camera_stats", "feature": key, "name": None, "value": max(std),
             "text": f"{key} has a pixel std of {max(std):.2g} in every channel: every frame "
@@ -579,7 +600,7 @@ def _broken(key: str, st: dict, hint: str = "") -> list[dict]:
 CHECKED = {
     "lerobot": "near-zero std #5289, features without stats #5719, NaN/Inf/negative std/min "
     "above max, equal quantiles, integer or bool policy features #5852, names #5551, stats shapes, "
-    "one-frame episodes #5333, camera stats #3697",
+    "one-frame episodes #5333, camera stats #3697, black cameras",
     "openpi": "near-zero std, NaN/Inf/negative std, q01 above or equal to q99, mean/std/q01/q99 "
     "lengths; trailing all-zero padding to the model's width is not a trap",
     "groot": "near-zero std, NaN/Inf/negative std/min above max (#795), q01 above or equal to "
@@ -587,7 +608,7 @@ CHECKED = {
     # v2.1 stores no quantiles, so what needs them (equal quantiles, #3697) can't be checked
     "lerobot-v2.1": "near-zero std #5289, features without stats #5719, NaN/Inf/negative std/min "
     "above max, integer or bool policy features #5852, names #5551, stats shapes, one-frame "
-    "episodes #5333, blank cameras",
+    "episodes #5333, blank and black cameras",
     "groot-v2.1": "near-zero std, NaN/Inf/negative std/min above max (#795), stats lengths, "
     "modality.json slices, one-frame episodes",
 }
