@@ -621,12 +621,15 @@ def run(
     fps: float | None = None,
     chunk_size: int | None = None,
     max_jump: float | None = None,
+    clients: int = 1,
+    stagger_ms: float = 0.0,
 ) -> dict:
     """Probe the server: warmup calls not timed, then n timed calls with distinct inputs. With
     WAIT, a server that is not up yet gets that many seconds to start (never timed). FPS with
     no DEADLINE_MS: the deadline is the reply's chunk horizon / fps (NoHorizon if it has none).
     A list OBS holds consecutive observations: one timed call each (N is not used), and the jumps
     between their chunks are measured; more than MAX_JUMP times the usual step fails.
+    With CLIENTS above 1, that many then ask at once, STAGGER_MS apart (server_load).
     Raises ServerError when it can't be probed; otherwise returns the report (verdict ok or
     failed, with problems)."""
     if isinstance(obs, list):
@@ -642,6 +645,8 @@ def run(
             reply = t.infer(o)
             times.append((time.perf_counter() - start) * 1000)
             outs.append(_actions(reply))
+        # does the server repeat itself? server_load needs to know, to match replies to requests
+        again = [_actions(t.infer(o)) for o in sent[warmup:][:2]] if clients > 1 else []
     finally:
         t.close()
     lat = percentiles(times)
@@ -679,6 +684,13 @@ def run(
     held = action_bounds(outs, bounds, margin, synthetic=obs is None) if bounds else None
     if held:
         problems.extend(held.pop("problems"))
+    load = None
+    if clients > 1:
+        from relia.checks.server_load import probe
+
+        load = probe(url, sent[warmup:], outs, again, clients, stagger_ms, timeout, deadline_ms,
+                     t.name)  # fmt: skip
+        problems.extend(load.pop("problems"))
     if isinstance(obs, list):
         names = bounds["names"] if bounds else None
         jumps = {**chunk_jumps(outs, played, names), "limit": max_jump}
@@ -705,6 +717,7 @@ def run(
         "synthetic_probe": obs is None, "verdict": "failed" if problems else "ok",
         "problems": problems, "chunk_jumps": jumps,
         **({"action_bounds": held} if held else {}),
+        **({"concurrency": load} if load else {}),
     }  # fmt: skip
 
 
@@ -1010,6 +1023,10 @@ def lines(rep: dict, prefix: str = "") -> list[str]:
         out.append("chunk boundaries: " + jumps_text(jumps))
     elif jumps and not rep["synthetic_probe"]:
         out.append(f"chunk boundaries: not checked, {jumps['reason']}")
+    if load := rep.get("concurrency"):
+        from relia.core.cards import load_text
+
+        out.extend(load_text(load))
     out.append("Verdict: OK" if rep["verdict"] == "ok" else "Verdict: FAILED")
     out.extend(f"- {p}" for p in rep["problems"])
     return out

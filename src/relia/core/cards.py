@@ -122,6 +122,28 @@ def eval_card(d: dict, code: int, env: str | None = None) -> str:
     return "\n".join(out)
 
 
+def load_text(c: dict) -> list[str]:
+    """check-server --concurrency, in the words both the plain report and the card use."""
+    how = f"{c['stagger_ms']:g} ms apart" if c["stagger_ms"] else "at the same moment"
+    lat, late = c["latency_ms"], c["deadline_misses"]
+    out = [f"{c['clients']} clients at once, sending {how}: {c['calls']} calls, "
+           f"{c['failed_calls']} failed ({c['connections']})"]  # fmt: skip
+    if lat:
+        out.append(
+            f"p50 {lat['p50']:.1f} ms, p95 {lat['p95']:.1f} ms, p99 {lat['p99']:.1f} ms, "
+            f"max {lat['max']:.1f} ms"
+            + ("" if late is None else f"; {late} of {c['calls'] - c['failed_calls']} over the "
+               "deadline")
+        )  # fmt: skip
+        slow = max((p for p in c["per_client"] if p["p95"] is not None), key=lambda p: p["p95"])
+        out.append(f"slowest client: number {slow['client']}, p95 {slow['p95']:.1f} ms")
+    if c["replies_checked"]:
+        out.append("every reply compared with the one its observation gets alone")
+    else:
+        out.append(f"replies not matched to their observations: {c['replies_reason']}")
+    return out
+
+
 def server_card(r: dict, code: int) -> str:
     lat = r["latency_ms"]
     if r["deadline_ms"] is None:
@@ -167,6 +189,9 @@ def server_card(r: dict, code: int) -> str:
                      f"{jumps['boundaries']} boundaries; "
                      + ("no limit set" if jumps["limit"] is None
                         else f"limit {jumps['limit']:g}x") + ")"))  # fmt: skip
+    if load := r.get("concurrency"):
+        head = f"{load['clients']} clients at once"
+        rows.append((head, "; ".join(load_text(load)).removeprefix(f"{head}, ")))
     out = [f"### relia check-server: {'PASS' if code == 0 else 'FAIL'}", "", *_table(rows)]
     if r["problems"]:
         out += ["", *(f"- {cell(p)}" for p in r["problems"])]
