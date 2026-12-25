@@ -172,27 +172,22 @@ def test_without_lerobot_check_demos_points_to_stats_only(tmp_path, monkeypatch,
     assert "--stats-only" in capsys.readouterr().err
 
 
-def test_a_v21_dataset_without_stats_json_gets_the_convert_command(monkeypatch, tmp_path, capsys):
-    # v2.1 keeps per-episode stats in meta/episodes_stats.jsonl and has no meta/stats.json
+def test_a_v21_dataset_with_neither_stats_file_says_so(monkeypatch, tmp_path, capsys):
+    # v2.1 keeps per-episode stats in meta/episodes_stats.jsonl; lerobot's converter to v3.0 needs
+    # that file too, so without it there is no convert command to give
     info, _ = _meta()
     info["codebase_version"] = "v2.1"
 
     def fake_urlopen(url, timeout):
-        if url.endswith(("modality.json", "stats.json")):
+        if not url.endswith("info.json"):
             raise urllib.error.HTTPError(url, 404, "Entry not found", None, None)
         return io.BytesIO(json.dumps(info).encode())
 
     monkeypatch.setattr(dataset_stats.urllib.request, "urlopen", fake_urlopen)
-    assert main(["check-demos", "someone/old_set", "--stats-only"]) == 2
-    err = capsys.readouterr().err
-    assert "v2.1" in err and "no meta/stats.json" in err
-    assert "convert_dataset_v21_to_v30 --repo-id=someone/old_set" in err
-    assert "--push-to-hub=false" in err  # lerobot's converter pushes by default
-    # a local v2.1 folder says the same, not "is this a LeRobot dataset folder?"
     (tmp_path / "meta").mkdir()
     (tmp_path / "meta" / "info.json").write_text(json.dumps(info))
-    assert main(["check-demos", str(tmp_path), "--stats-only"]) == 2
-    err = capsys.readouterr().err
-    assert "v2.1" in err and "convert_dataset_v21_to_v30" in err
-    assert "is this a LeRobot dataset folder" not in err
-    assert f"--root={tmp_path}" in err and "--push-to-hub=false" in err
+    for root in ("someone/old_set", str(tmp_path)):
+        assert main(["check-demos", root, "--stats-only"]) == 2
+        err = capsys.readouterr().err
+        assert "v2.1" in err and "no meta/stats.json" in err and "episodes_stats.jsonl" in err
+        assert "convert" not in err and "is this a LeRobot dataset folder" not in err

@@ -433,7 +433,9 @@ On 24 December 2026 (UTC) the Hugging Face Hub listed 90,796 public datasets tag
 `relia check-demos --stats-only` on 500 of them: the 250 most downloaded in the last 30 days, and
 250 drawn at random from the rest (seed 0). Only the random 250 say anything about the Hub as a
 whole. The script is `scripts/audit_hub_sample.py`; the counts, the 500 ids and the commit each was
-read at are in `docs/hub-dataset-audit.json`.
+read at are in `docs/hub-dataset-audit.json`. These are the counts of relia 0.1.8, which could not
+read v2.1 stats and checked names on every column; a later relia reads the v2.1 datasets too
+(finding 20), so its totals differ.
 
 | | Random 250 | Most downloaded 250 |
 |---|---|---|
@@ -544,6 +546,58 @@ mode), and [lerobot/pi05_libero_finetuned_v044](https://reliarobotics.com/prefli
 Not checked: whether any of these checkpoints scores lower for it, since none was run; what their
 authors ran, which may well have had the right flags; models without the tag or whose card names no
 dataset; RoboCasa, and Meta-World beyond one checkpoint.
+
+## 20. About half of public GR00T datasets with readable stats have an action dimension that never or barely moves, and most of relia's GR00T state warnings were wrong
+On 24 December 2026 (UTC) we ran `relia check-demos --stats-only` on two random samples of the
+Hugging Face Hub (seed 0). The first is 1,500 of the 90,856 public datasets tagged `LeRobot`; 336
+of them are v2.1, the format Isaac-GR00T trains on (22%, 20-25%). The second is 400 of the 1,005
+public datasets with "gr00t" or "groot" in their name or tags; 134 of them have GR00T's
+`meta/modality.json`. The script is `scripts/audit_hub_v21_groot.py`; the counts, ids and commits
+are in `docs/hub-v21-groot-audit.json`. Every dataset drawn is accounted for there.
+
+| | LeRobot v2.1 (n=336) | GR00T layout (n=134) |
+|---|---|---|
+| Stats could be read | 328 (98%, 95-99%) | 112 (84%, 76-89%) |
+| No stats file of either kind | 7 | 17 |
+| Gated | not counted: version unknown | 4 |
+| Broken `episodes_stats.jsonl` | 1 | 1 |
+
+Among the datasets whose stats could be read (a dataset can be in several rows):
+
+| Found | LeRobot v2.1 (n=328) | GR00T (n=112) |
+|---|---|---|
+| Action dimension that never or barely moves (fine if it should stay still) | 52 (16%, 12-20%) | 55 (49%, 40-58%) |
+| State dimension that never (GR00T: barely) moves | 58 (18%, 14-22%) | 10 (9%, 5-16%) |
+| Motion lost between equal 1st and 99th percentiles | not stored in v2.1 | 3 (3%, 1-8%) |
+| Feature names that don't match the values | 15 (5%, 3-7%) | not checked |
+| Anything | 82 (25%, 21-30%) | 59 (53%, 44-62%) |
+
+- **What a still action means.** The policy can't move that dimension, whatever it learned. For
+  a humanoid whose legs were not used that is right; for a joint you expect to move it is not. In
+  51 of the 55 GR00T datasets at least one such dimension is exactly constant.
+- **relia was wrong about GR00T, and this audit found it.** relia 0.1.8 said a state that never
+  moves makes "any small move huge at inference". GR00T never divides by a zero range: N1, N1.5,
+  N1.6 and N1.7 all give the model a fixed value for such a dimension. We ran GR00T's own min/max
+  function on the 3,043 constant dimensions in these files, moved by up to 1.0: it returned 0 every
+  time. Of the 93 sampled datasets with a GR00T `stats.json`, 0.1.8 warned about a state in 46; 33
+  of those warnings were wrong. lerobot and OpenPI do divide by almost nothing there (1e-8 and
+  1e-6), so for them the warning stands.
+- **relia could not read v2.1 at all.** v2.1 keeps each episode's stats in
+  `meta/episodes_stats.jsonl` and has no `meta/stats.json`, so 0.1.8 read 6 of the 336. relia now
+  combines the episodes as lerobot's own v2.1 to v3.0 converter does. On the 399 such files we
+  downloaded, the result matched lerobot 0.7.0's `aggregate_stats`.
+- **Two smaller fixes.** Joint names nested one list deeper, as Unitree's converter writes them, no
+  longer count as missing, and names are checked only on the columns lerobot uses.
+- **It repeats.** A second draw (seed 1): 60 of 308 v2.1 datasets (19%, 15-24%) and 56 of 107 GR00T
+  datasets (52%, 43-62%) have such an action. The GR00T list is short, so the two draws share many
+  datasets.
+- **The datasets are not independent.** The 112 GR00T datasets come from 51 owners, and 25 of those
+  owners have at least one finding, so the interval for GR00T is wider than it looks.
+
+Not checked: the episodes and videos themselves; whether a still action was meant to be still;
+whether any policy trained on these did worse; GR00T datasets whose name and tags don't say so
+(8 of the 328 v2.1 datasets above have GR00T's layout); gated ones; and mean/std normalization in
+GR00T, which only some configurations use.
 
 ## Not shown
 Simulation only; one task per robot (two LIBERO suites; SmolVLA on both, X-VLA on one); stress axes one at a time, except one pair (light and camera shift, finding 14); one demo-quality test (finding 15); leads under about 15 points need 140-200 pairs to settle, and occlusion's hadn't at 200 (finding 16); one or two training seeds per policy, so a gap between two checkpoints is for those weights, not their recipe (finding 17); failure stages say where an

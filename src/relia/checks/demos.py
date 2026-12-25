@@ -91,6 +91,8 @@ def action_names(names, width: int) -> list[str]:
     {"motors": [...]}), or nothing. Falls back to joint_0.. when they don't match the width."""
     if isinstance(names, dict):
         names = [n for v in names.values() if isinstance(v, list | tuple) for n in v]
+    if isinstance(names, list | tuple) and len(names) == 1 and isinstance(names[0], list | tuple):
+        names = names[0]  # [["kLeftShoulderPitch", ...]], as Unitree's converter writes them
     if isinstance(names, list | tuple) and len(names) == width:
         return [str(n) for n in names]
     return [f"joint_{j}" for j in range(width)]
