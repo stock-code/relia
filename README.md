@@ -75,6 +75,20 @@ It makes up two policies, writes the report above, and prints, among other lines
 So the candidate is better by somewhere between 7 and 22 points. When that range crosses zero,
 relia says "can't tell yet" instead of picking a winner.
 
+## Use it with a coding agent
+
+Paste this into Claude Code, Codex, Cursor or Gemini CLI:
+
+```text
+Read https://raw.githubusercontent.com/stock-code/relia/main/AGENTS.md and use
+relia to check my robot-learning work. Ask me what I have: a dataset, a lerobot-eval
+command, results from two policies, or a robot setup. Run the check that fits, then
+tell me what it found and what it did not check. Do not start anything that moves a
+robot.
+```
+
+[AGENTS.md](https://github.com/stock-code/relia/blob/main/AGENTS.md) tells it which command fits.
+
 ## What you can do with it
 
 ### 1. Validate, before you train or evaluate
@@ -176,7 +190,7 @@ or the [short versions](https://reliarobotics.com/findings/).
 
 - [All commands](https://github.com/stock-code/relia/blob/main/docs/commands.md), grouped by job, with the notes for Linux and older checkpoints
 - [Real robot sessions](https://github.com/stock-code/relia/blob/main/docs/real-robot.md): SO-101 setup, the session flow, how many pairs to expect
-- [For coding agents](https://github.com/stock-code/relia/blob/main/skills/relia/SKILL.md): which command fits which moment, exit codes, JSON output
+- For coding agents: [AGENTS.md](https://github.com/stock-code/relia/blob/main/AGENTS.md) to start, and the [full skill](https://github.com/stock-code/relia/blob/main/skills/relia/SKILL.md) with every command, exit code and JSON field
 - [Head to head with `lerobot-eval`](https://github.com/stock-code/relia/blob/main/docs/competitive-benchmark.md), and the [decisions](https://github.com/stock-code/relia/tree/main/docs/adr) behind relia
 
 ## How it works
