@@ -70,3 +70,7 @@ def test_the_skill_says_what_to_do_when_the_installed_version_lacks_a_flag():
     # This file is read from main, so it can name a flag the PyPI version doesn't have yet.
     top = " ".join(SKILL[: SKILL.index("## Which command, when")].split())
     assert "unrecognized arguments" in top and "uv tool upgrade relia-robotics" in top
+    # Each command's extra: check-view loads the dataset with lerobot, which only [sim] installs.
+    note = top[top.index("uvx --from") :]
+    for text in ("[camera]", "`[server]` for `ws://`", "`[sim]` for `check-view`", "pyarrow"):
+        assert text in note, text

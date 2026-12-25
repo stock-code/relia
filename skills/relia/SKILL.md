@@ -15,7 +15,8 @@ This file can be newer than the installed relia. If a flag below fails with `unr
 arguments`, run `uv tool upgrade relia-robotics`; if it still fails, the flag isn't released yet:
 say so and leave that check out, or run the newest code with
 `uvx --from "relia-robotics[camera] @ git+https://github.com/stock-code/relia" relia <command>`
-(`[server]` instead of `[camera]` for `ws://` and `zmq://` servers).
+(instead of `[camera]`: `[server]` for `ws://` and `zmq://` servers, `[sim]` for `check-view`,
+with Python 3.12 or 3.13; add `--with pyarrow` for `--videos-only` on a v3.0 dataset).
 
 ## Which command, when
 
