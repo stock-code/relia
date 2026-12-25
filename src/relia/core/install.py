@@ -13,6 +13,7 @@ import sys
 import tomllib
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from urllib.parse import unquote
 
 NAME = "relia-robotics"
 SIM_PYTHON = "3.12"  # lerobot 0.7.0 pins numpy below 2.3, which has no Python 3.14 build
@@ -27,15 +28,39 @@ def _direct_url() -> dict:
     return got if isinstance(got, dict) else {}
 
 
+def _public(url: str) -> str:
+    """URL without the parts that can hold a password or a token: user info, query, fragment."""
+    return re.sub(r"(?<=://)[^/@]*@", "", re.split(r"[?#]", url)[0])
+
+
 def _source() -> str:
     """` @ git+https://...` or ` @ file://...`, so a hint doesn't swap it for the PyPI version."""
     got = _direct_url()
-    url = re.sub(r"(?<=://)[^/@]*@", "", str(got.get("url") or ""))  # never print credentials
+    url = _public(str(got.get("url") or ""))
     if not url:
         return ""
     vcs = got.get("vcs_info") if isinstance(got.get("vcs_info"), dict) else {}
     rev = f"@{vcs['requested_revision']}" if vcs.get("requested_revision") else ""
     return f" @ {vcs['vcs']}+{url}{rev}" if vcs.get("vcs") else f" @ {url}"
+
+
+def _library(r: dict, extras: set[str]) -> str | None:
+    """A library added to the tool, from the source it came from, or None when that can't be
+    told: by name alone uv would install whatever PyPI has under that name."""
+    name, known = r["name"], {"name", "extras"}
+    for key in ("directory", "editable", "path"):
+        if isinstance(r.get(key), str) and r.keys() <= known | {key}:
+            return _wanted(name, extras, f" @ {Path(r[key]).absolute().as_uri()}")
+    if isinstance(r.get("url"), str) and r.keys() <= known | {"url"}:
+        return _wanted(name, extras, f" @ {_public(r['url'])}")
+    git = r.get("git")
+    if isinstance(git, str) and "subdirectory=" not in git and r.keys() <= known | {"git"}:
+        rev = re.search(r"[?&](?:rev|tag|branch)=([^&#]+)", git)
+        at = f"@{unquote(rev[1])}" if rev else ""
+        return _wanted(name, extras, f" @ git+{_public(git)}{at}")
+    if r.keys() <= known | {"specifier"}:
+        return _wanted(name, extras, str(r.get("specifier") or ""))
+    return None
 
 
 def _receipt() -> dict | None:
@@ -57,7 +82,7 @@ def _wanted(name: str, extras: set[str], rest: str) -> str:
 
 def install_hint(extra: str | None = None, lib: str | None = None) -> str:
     """The command to run to get relia's optional EXTRA, or the library LIB."""
-    extras, added, pin, python = {extra} if extra else set(), [], "", None
+    extras, added, unknown, pin, python = {extra} if extra else set(), [], [], "", None
     receipt = _receipt()
     if receipt is None and "archive-v" not in Path(sys.prefix).parent.name:
         return f'pip install "{NAME}[{extra}]"' if extra else f"pip install {lib}"
@@ -66,11 +91,11 @@ def install_hint(extra: str | None = None, lib: str | None = None) -> str:
         if not isinstance(r, dict) or not isinstance(r.get("name"), str):
             continue
         has = {str(x) for x in r["extras"]} if isinstance(r.get("extras"), list) else set()
-        version = str(r.get("specifier") or "")
         if r["name"] == NAME:
-            extras, pin = extras | has, version
+            extras, pin = extras | has, str(r.get("specifier") or "")
         elif r["name"] != lib:
-            added.append(_wanted(r["name"], has, version))
+            spec = _library(r, has)
+            (added if spec else unknown).append(spec or r["name"])
     if lib:
         added.append(lib)
     if isinstance((receipt or {}).get("python"), str):
@@ -79,4 +104,7 @@ def install_hint(extra: str | None = None, lib: str | None = None) -> str:
         python = SIM_PYTHON
     what = " ".join([_wanted(NAME, extras, _source() or pin), *(f"--with {a}" for a in added),
                      *([f"--python {python}"] if python else [])])  # fmt: skip
-    return f"uvx --from {what} relia <command>" if receipt is None else f"uv tool install {what}"
+    if receipt is None:
+        return f"uvx --from {what} relia <command>"
+    left = f" (add your own --with for {', '.join(unknown)}, or it is removed)" if unknown else ""
+    return f"uv tool install {what}{left}"

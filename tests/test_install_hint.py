@@ -66,6 +66,39 @@ def test_a_version_from_git_or_a_folder_stays_from_there(monkeypatch, tmp_path):
         'uvx --from "relia-robotics[camera] @ file:///src/relia" relia <command>')  # fmt: skip
 
 
+def test_an_added_library_keeps_its_own_source(monkeypatch, tmp_path):
+    # by name alone, uv would install whatever PyPI has under that name
+    _env(monkeypatch, tmp_path, _receipt(others="".join(f", {x}" for x in (
+        '{ name = "aa", directory = "/src/a b" }',
+        '{ name = "bb", editable = "/src/bb" }',
+        '{ name = "cc", git = "https://user:secret@host/cc?rev=v1", extras = ["x"] }',
+        '{ name = "dd", url = "https://host/dd-1-py3-none-any.whl?token=secret" }',
+    ))))  # fmt: skip
+    said = install.install_hint("server")
+    assert said == ('uv tool install "relia-robotics[server]" --with "aa @ file:///src/a%20b" '
+                    '--with "bb @ file:///src/bb" --with "cc[x] @ git+https://host/cc@v1" '
+                    '--with "dd @ https://host/dd-1-py3-none-any.whl"')  # fmt: skip
+
+
+@pytest.mark.parametrize("source", ['index = "https://private.example/simple"',
+                                    'git = "https://host/mono?subdirectory=driver"'])  # fmt: skip
+def test_a_library_from_an_unknown_source_is_left_to_the_user(monkeypatch, tmp_path, source):
+    lib = f', {{ name = "robot-driver", {source} }}'
+    _env(monkeypatch, tmp_path, _receipt(others=lib))
+    said = install.install_hint("server")
+    assert "--with robot-driver" not in said
+    assert said == ('uv tool install "relia-robotics[server]" '
+                    "(add your own --with for robot-driver, or it is removed)")  # fmt: skip
+
+
+@pytest.mark.parametrize("url", ["https://host/relia.whl?token=secret",
+                                 "https://user:secret@host/relia.whl#secret"])  # fmt: skip
+def test_no_part_of_a_url_that_can_hold_a_token_is_printed(monkeypatch, tmp_path, url):
+    _env(monkeypatch, tmp_path, _receipt(), {"url": url, "archive_info": {}})
+    said = install.install_hint("server")
+    assert "secret" not in said and "@ https://host/relia.whl" in said
+
+
 def test_uvx_gets_uvx(monkeypatch, tmp_path):
     _env(monkeypatch, tmp_path, prefix="cache/uv/archive-v0/CC7Zw")
     assert install.install_hint("server") == 'uvx --from "relia-robotics[server]" relia <command>'
